@@ -8,6 +8,8 @@ import { delayLabel } from '../utils/delay';
 import { cleanActivityTimes } from '../utils/activityTimes';
 import { lineNeedsRepair, correctLineFor } from '../utils/stationLine';
 import { vinProblem } from '../utils/vinCheck';
+import CardSignoff, { PinField, useMySignature } from './SignOff';
+import { cachedProfile } from '../data/profile';
 
 // "2026-11-14T08:30" for a datetime-local box, from whatever the sheet holds.
 function toLocalInput(v) {
@@ -120,12 +122,16 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(null); // non-null while "Edit details" is open
   const [toast, setToast] = useState(null);
+  const [signPin, setSignPin] = useState('');
+  const mySignature = useMySignature(role);
+  const myUsername = (() => { try { return localStorage.getItem('kmc_username') || ''; } catch { return ''; } })();
 
   function showToast(msg, ok = true) { setToast({ msg, ok }); setTimeout(() => setToast(null), 3500); }
 
   function openReview(item) {
     setSelected(item);
     setDraft(null);
+    setSignPin('');
     setReviewFields({ approvalStatus: '', reviewComments: '', reviewer: currentUserName || '' });
   }
 
@@ -145,6 +151,10 @@ Correct it with Edit details before approving, or send the card back.`); return;
       reviewer: reviewFields.reviewer,
       reviewDate: new Date().toISOString().slice(0, 10),
     };
+    if (reviewFields.approvalStatus === 'approved' && signPin) {
+      if (signPin.length !== 4) { alert('The signing PIN is 4 digits. Leave it empty to approve without a signature.'); return; }
+      review.signPin = signPin;
+    }
     let changes = null;
     // A card filed under the wrong line (C01-02 under Trim) is rewritten with
     // the right line as part of the review, even if nothing else was edited.
@@ -163,10 +173,14 @@ Correct it with Edit details before approving, or send the card back.`); return;
       ? await reviewAndEditSubmission({ changes, review })
       : await reviewSubmission(review);
 
+    setSaving(false);
+    setSignPin('');
+    // A refused PIN leaves the card as it was: stay here to retry or clear it.
+    if (result.pinProblem) { showToast(result.error, false); return; }
     setSelected(null);
     setDraft(null);
-    setSaving(false);
-    if (result.ok) showToast(changes ? 'Card corrected and review submitted' : 'Review submitted');
+    if (result.ok && review.signPin && !result.signed) showToast('Review submitted, but without your signature: the server is not updated for signatures yet.', false);
+    else if (result.ok) showToast(`${changes ? 'Card corrected and review submitted' : 'Review submitted'}${result.signed ? ', with your signature' : ''}`);
     else showToast(`Could not save review: ${result.error || 'unknown error'}`, false);
   }
 
@@ -479,10 +493,21 @@ Correct it with Edit details before approving, or send the card back.`); return;
               <label style={{ display: 'block', fontSize: 10, color: muted, fontFamily: mono, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 5 }}>Comments (optional)</label>
               <textarea style={{ ...inp, resize: 'vertical', minHeight: 64 }} value={reviewFields.reviewComments} onChange={e => setReviewFields(f => ({ ...f, reviewComments: e.target.value }))} placeholder="Any notes or feedback for the operator…" />
             </div>
+            <CardSignoff recordId={selected.recordId} role={role} username={myUsername} fullName={currentUserName || ''}
+              filledBy={{ name: selected.submittedBy || '' }}
+              approvedBy={reviewFields.approvalStatus === 'approved' && currentUserName ? { name: currentUserName, email: cachedProfile().email } : null}
+              style={{ boxShadow: 'none', border: `1px solid ${border}` }} />
+            {reviewFields.approvalStatus === 'approved' && <div style={{ marginBottom: 14 }}><PinField mine={mySignature} value={signPin} onChange={setSignPin} /></div>}
             <button onClick={saveReview} disabled={saving} style={{ width: '100%', padding: '11px 0', background: R, color: '#fff', border: 'none', borderRadius: 4, fontSize: 13, fontWeight: 700, cursor: saving ? 'not-allowed' : 'pointer', letterSpacing: '0', fontFamily: fm, opacity: saving ? 0.7 : 1 }}>
               {saving ? 'Submitting…' : 'Submit Review'}
             </button>
           </div>}
+
+          {/* An approved card's sign-off closes the page. */}
+          {readOnly && (
+            <CardSignoff recordId={selected.recordId} role={role} username={myUsername} fullName={currentUserName || ''}
+              filledBy={{ name: selected.submittedBy || '' }} approvedBy={{ name: selected.reviewer || '' }} style={{ marginTop: 14 }} />
+          )}
         </div>
       )}
 

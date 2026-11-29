@@ -11,6 +11,8 @@ import JobWaste from './jobs/JobWaste';
 import { JobCommentsLive } from './jobs/JobComments';
 import { isOtherTask } from '../data/jobOrders';
 import TaskDrawings from '../drawings/TaskDrawings';
+import MyActivities from './MyActivities';
+import { rememberActivity } from '../utils/stationActivities';
 
 // Start/End Travel Card: pick the bus and station, press Start, tick activities
 // off as they are done, press Close. Closing opens the normal card with the
@@ -310,7 +312,7 @@ function TaskClock({ task, now }) {
 
 // ── Running task ──────────────────────────────────────────────────────────────
 // readOnly: a supervisor watching someone else's task (no ticking, no buttons).
-export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOnly = false }) {
+export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOnly = false, myName = '' }) {
   const live = useNow(1000);
   // A closed task's clock stops where it was closed.
   const now = task.status === 'closed' && task.closedAt ? new Date(task.closedAt).getTime() : live;
@@ -330,11 +332,14 @@ export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOn
   const setActs = next => onUpdate({ activities: next });
   const tick = name => { setActs(acts.map(a => (a.name === name ? { ...a, doneAt: new Date().toISOString() } : a))); setConfirming(null); };
   const untick = name => { if (confirm(`Mark "${name}" as not done?`)) setActs(acts.map(a => (a.name === name ? { ...a, doneAt: '' } : a))); };
-  const add = () => {
-    const n = newAct.trim();
-    if (!n || acts.some(a => a.name === n)) { setNewAct(''); return; }
-    setActs([...acts, { name: n, doneAt: '', added: true }]); setNewAct('');
+  // An activity of my own: on this task now, and offered again at this station.
+  const addOwn = name => {
+    const n = name.trim();
+    if (!n || acts.some(a => a.name === n)) return;
+    setActs([...acts, { name: n, doneAt: '', added: true }]);
+    rememberActivity(task.stationCode, n);
   };
+  const add = () => { addOwn(newAct); setNewAct(''); };
 
   return (
     <div className="tr-run">
@@ -397,6 +402,7 @@ export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOn
           <input style={inp} value={newAct} onChange={e => setNewAct(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} placeholder="Other activity (not in list)…" />
           <button style={btn} onClick={add}>+ Add</button>
         </div>}
+        {!readOnly && <MyActivities code={task.stationCode} fullName={myName} exclude={acts.map(a => a.name)} onAdd={addOwn} />}
         {task.jobOrderId && isMachineShopLine(task.line) && (
           <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
             <JobWaste task={task} readOnly={readOnly} onSave={waste => onUpdate({ waste })} />

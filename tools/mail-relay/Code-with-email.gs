@@ -100,6 +100,13 @@ function doPost(e) {
     // ── My account (signed-in; each person reads and edits only their own row) ──
     if (e && e.parameter && e.parameter.action === "getMyProfile")    return getMyProfile_(e.parameter);
     if (e && e.parameter && e.parameter.action === "updateMyProfile") return updateMyProfile_(e.parameter);
+    // ── Signatures and Travel Card sign-offs (see "Signatures" below) ──────────
+    // Plain form fields, no payload, so an older deployment rejects them harmlessly.
+    if (e && e.parameter && e.parameter.action === "getMySignature")  return getMySignature_(e.parameter);
+    if (e && e.parameter && e.parameter.action === "saveMySignature") return saveMySignature_(e.parameter);
+    if (e && e.parameter && e.parameter.action === "setMySignPin")    return setMySignPin_(e.parameter);
+    if (e && e.parameter && e.parameter.action === "getCardSignoff")  return getCardSignoff_(e.parameter);
+    if (e && e.parameter && e.parameter.action === "signCard")        return signCard_(e.parameter);
     // Asking for more access (extra stations, another module), and the administrators' answer.
     if (e && e.parameter && e.parameter.action === "requestMoreAccess")          return requestMoreAccess_(e.parameter);
     if (e && e.parameter && e.parameter.action === "listAccessChangeRequests")   return listAccessChangeRequests_(e.parameter);
@@ -1038,6 +1045,17 @@ function updateSubmission_(d, actor) {
       if (d.approvalStatus !== undefined && d.approvalStatus !== "pending_review") delete d.approvalStatus;
     }
 
+    // An approver may add their signature with their PIN. Checked BEFORE
+    // anything is written, so a wrong PIN leaves the card exactly as it was.
+    let signer = null;
+    if (d.signPin) {
+      if (!isReviewer || d.approvalStatus !== "approved") return response({ status: "error", message: "sign-needs-approval" });
+      const checked = checkSignPin_(actor, d.signPin);
+      if (checked.error) return response({ status: "error", message: checked.error });
+      signer = checked.signature;
+    }
+    const statusAfter = String(d.approvalStatus !== undefined ? d.approvalStatus : data[i][statusCol] || "").toLowerCase();
+
     Object.entries(fieldMap).forEach(([key, colName]) => {
       if (d[key] !== undefined) {
         const colIdx = headers.indexOf(colName);
@@ -1068,7 +1086,18 @@ function updateSubmission_(d, actor) {
       writeOperators(ss, d, d.recordId);
     }
 
-    return response({ status: "ok", recordId: d.recordId });
+    // The sign-off follows the decision. A signature never survives a change
+    // to the card it was put on.
+    if (statusAfter !== "approved") {
+      writeSignoff_(d.recordId, null);
+    } else if (isReviewer && d.approvalStatus === "approved") {
+      writeSignoff_(d.recordId, approvalRecord_(actor, signer));
+    } else if (d._fullEdit) {
+      const prior = readSignoff_(d.recordId);
+      if (prior) writeSignoff_(d.recordId, Object.assign(prior, { signature: "", signed_at: "" }));
+    }
+
+    return response({ status: "ok", recordId: d.recordId, signed: !!signer });
   }
   return response({ status: "error", message: "not-found" });
 }
@@ -1813,6 +1842,14 @@ function renameUserEverywhere_(oldName, newName) {
       if (String(data[i][c]).toLowerCase() === lower) sh.getRange(i + 1, c + 1).setValue(newName);
     }
   });
+  const signoffs = privateSs_().getSheetByName(CARD_SIGNOFF_TAB);
+  if (signoffs) {
+    const data = signoffs.getDataRange().getValues();
+    const c = data[0].map(function (h) { return String(h).toLowerCase().trim(); }).indexOf("approved_by_username");
+    for (let i = 1; c > -1 && i < data.length; i++) {
+      if (String(data[i][c]).toLowerCase() === lower) signoffs.getRange(i + 1, c + 1).setValue(newName);
+    }
+  }
   if (typeof reportSchedules_ === "function") {
     const list = reportSchedules_();
     let changed = false;
@@ -1982,6 +2019,267 @@ function carryNameOnCards_(username, oldName, newName) {
     }
   }
   return count;
+}
+
+// ── Signatures and Travel Card sign-offs ──────────────────────────────────────
+// Supervisors and above (CARD_REVIEW_ROLES) upload a signature and set a 4-digit
+// PIN. The signature goes on a card only when its approver enters that PIN.
+//
+// Everything here lives in the PRIVATE sheet: the tracker sheet can be read by
+// anyone with its link, so no signature, PIN or email address is written there.
+const SIGNATURE_MAX_CHARS = 45000;       // data URL; a Sheets cell holds 50,000
+const SIGN_PIN_MAX_FAILS = 5;            // wrong PINs before a 10-minute pause
+const SIGN_PIN_BLOCK_AFTER = 15;         // wrong PINs in a row before the PIN must be set again
+const CARD_SIGNOFF_TAB = "card_signoffs";
+const CARD_SIGNOFF_HEADERS = ["record_id", "approved_by_username", "approved_by_name", "approved_by_email", "approved_at", "signature", "signed_at"];
+
+// A 4-digit PIN has only 10,000 values, so a plain hash of it could be worked
+// back. The hash is keyed with a secret that never leaves Script Properties.
+function pinSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let secret = props.getProperty("sign_pin_secret");
+  if (!secret) {
+    secret = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty("sign_pin_secret", secret);
+  }
+  return secret;
+}
+function hashPin_(pin, salt) {
+  salt = salt || Utilities.getUuid();
+  return salt + "$" + Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(salt + ":" + pin, pinSecret_()));
+}
+
+// The signed-in person's row, with the signature columns.
+function signerRow_(session) {
+  const sh = privateSs_().getSheetByName(DYNAMIC_USERS_TAB);
+  if (!sh) return null;
+  const headers = headerIndex_(sh, ["signature", "pin_hash", "pin_fails"]);
+  const data = sh.getDataRange().getValues();
+  const uCol = headers.indexOf("username");
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][uCol]).toLowerCase() !== String(session.username).toLowerCase()) continue;
+    const row = data[i];
+    return {
+      get: function (name) { return String(row[headers.indexOf(name)] || ""); },
+      set: function (name, value) { sh.getRange(i + 1, headers.indexOf(name) + 1).setValue(value); row[headers.indexOf(name)] = value; },
+    };
+  }
+  return null;
+}
+function signatureState_(me, role) {
+  return {
+    canSign: CARD_REVIEW_ROLES.indexOf(role) > -1,
+    signature: me.get("signature"),
+    hasPin: !!me.get("pin_hash"),
+    pinBlocked: Number(me.get("pin_fails")) >= SIGN_PIN_BLOCK_AFTER,
+  };
+}
+
+function getMySignature_(params) {
+  const s = verifySession_(params.session);
+  if (!s) return response({ status: "error", message: "unauthorized" });
+  const me = signerRow_(s);
+  if (!me) return response({ status: "error", message: "user-not-found" });
+  return response(Object.assign({ status: "ok" }, signatureState_(me, s.role)));
+}
+
+// Replacing a signature or a PIN needs the account password, so someone at an
+// unattended signed-in computer cannot set their own PIN and sign as you.
+// Same lock-out as the sign-in page.
+function passwordProblem_(username, me, given) {
+  const cache = CacheService.getScriptCache();
+  const failKey = "loginfail_" + String(username).toLowerCase().trim().slice(0, 60);
+  if (Number(cache.get(failKey) || 0) >= LOGIN_MAX_FAILS) return "too-many-attempts";
+  if (!given || !verifyPassword_(String(given), me.get("password"))) {
+    cache.put(failKey, String(Number(cache.get(failKey) || 0) + 1), LOGIN_LOCK_SECONDS);
+    return "wrong-password";
+  }
+  cache.remove(failKey);
+  return "";
+}
+
+// An empty signature removes both the signature and the PIN.
+function saveMySignature_(params) {
+  const s = verifySession_(params.session);
+  if (!s) return response({ status: "error", message: "unauthorized" });
+  if (CARD_REVIEW_ROLES.indexOf(s.role) < 0) return response({ status: "error", message: "not-allowed" });
+  const image = String(params.signature || "");
+  if (image && (image.length > SIGNATURE_MAX_CHARS || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(image))) {
+    return response({ status: "error", message: "bad-signature" });
+  }
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const me = signerRow_(s);
+    if (!me) return response({ status: "error", message: "user-not-found" });
+    const problem = passwordProblem_(s.username, me, params.currentPassword);
+    if (problem) return response({ status: "error", message: problem });
+    me.set("signature", image);
+    if (!image) { me.set("pin_hash", ""); me.set("pin_fails", ""); }
+    return response(Object.assign({ status: "ok" }, signatureState_(me, s.role)));
+  } finally { lock.releaseLock(); }
+}
+
+function setMySignPin_(params) {
+  const s = verifySession_(params.session);
+  if (!s) return response({ status: "error", message: "unauthorized" });
+  if (CARD_REVIEW_ROLES.indexOf(s.role) < 0) return response({ status: "error", message: "not-allowed" });
+  const pin = String(params.pin || "");
+  if (!/^\d{4}$/.test(pin)) return response({ status: "error", message: "bad-pin" });
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const me = signerRow_(s);
+    if (!me) return response({ status: "error", message: "user-not-found" });
+    if (!me.get("signature")) return response({ status: "error", message: "no-signature" });
+    const problem = passwordProblem_(s.username, me, params.currentPassword);
+    if (problem) return response({ status: "error", message: problem });
+    me.set("pin_hash", hashPin_(pin));
+    me.set("pin_fails", "");
+    CacheService.getScriptCache().remove("pinfail_" + String(s.username).toLowerCase());
+    return response(Object.assign({ status: "ok" }, signatureState_(me, s.role)));
+  } finally { lock.releaseLock(); }
+}
+
+// { signature } when the PIN is right, otherwise { error }.
+function checkSignPin_(actor, pin) {
+  if (CARD_REVIEW_ROLES.indexOf(actor.role) < 0) return { error: "not-allowed" };
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const me = signerRow_(actor);
+    if (!me) return { error: "user-not-found" };
+    const signature = me.get("signature"), stored = me.get("pin_hash");
+    if (!signature || !stored) return { error: "no-signature-pin" };
+    const fails = Number(me.get("pin_fails")) || 0;
+    if (fails >= SIGN_PIN_BLOCK_AFTER) return { error: "pin-blocked" };
+    const cache = CacheService.getScriptCache();
+    const key = "pinfail_" + String(actor.username).toLowerCase();
+    if (Number(cache.get(key) || 0) >= SIGN_PIN_MAX_FAILS) return { error: "pin-locked" };
+    if (hashPin_(String(pin), stored.split("$")[0]) !== stored) {
+      cache.put(key, String(Number(cache.get(key) || 0) + 1), LOGIN_LOCK_SECONDS);
+      me.set("pin_fails", fails + 1);
+      return { error: "wrong-pin" };
+    }
+    cache.remove(key);
+    if (fails) me.set("pin_fails", "");
+    return { signature: signature };
+  } finally { lock.releaseLock(); }
+}
+
+function signoffSheet_() { return getOrCreate(privateSs_(), CARD_SIGNOFF_TAB, CARD_SIGNOFF_HEADERS); }
+function readSignoff_(recordId) {
+  const data = signoffSheet_().getDataRange().getValues();
+  const headers = data[0].map(h => String(h).toLowerCase().trim());
+  for (let i = data.length - 1; i >= 1; i--) {
+    if (String(data[i][headers.indexOf("record_id")]) !== String(recordId)) continue;
+    const out = {};
+    headers.forEach(function (h, c) { out[h] = data[i][c] instanceof Date ? data[i][c].toISOString() : String(data[i][c] || ""); });
+    return out;
+  }
+  return null;
+}
+// Replaces the card's sign-off record; null removes it.
+function writeSignoff_(recordId, record) {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sh = signoffSheet_();
+    const data = sh.getDataRange().getValues();
+    const idCol = data[0].map(h => String(h).toLowerCase().trim()).indexOf("record_id");
+    for (let i = data.length - 1; i >= 1; i--) {
+      if (String(data[i][idCol]) === String(recordId)) sh.deleteRow(i + 1);
+    }
+    if (record) appendRecords_(sh, CARD_SIGNOFF_HEADERS, [Object.assign({}, record, { record_id: recordId })]);
+  } finally { lock.releaseLock(); }
+}
+function approvalRecord_(actor, signature) {
+  const me = userRecord_(actor.username) || {};
+  const now = new Date().toISOString();
+  return {
+    approved_by_username: actor.username, approved_by_name: me.fullName || actor.username,
+    approved_by_email: me.email || "", approved_at: now,
+    signature: signature || "", signed_at: signature ? now : "",
+  };
+}
+
+// The account a card's free-text name points to: a username, or a full name
+// only one account has. Never a guess between two people.
+function accountNamed_(name) {
+  const want = String(name || "").trim().toLowerCase();
+  if (!want) return null;
+  const users = allUsers_();
+  const byUsername = users.filter(function (u) { return String(u.username).toLowerCase() === want; });
+  if (byUsername.length) return byUsername[0];
+  const byName = users.filter(function (u) { return String(u.fullName || "").trim().toLowerCase() === want; });
+  return byName.length === 1 ? byName[0] : null;
+}
+function isMyName_(username, name) {
+  const want = String(name || "").trim().toLowerCase();
+  const me = userRecord_(username) || {};
+  return !!want && [me.fullName, username].some(function (n) { return String(n || "").trim().toLowerCase() === want; });
+}
+function signoffCard_(recordId) {
+  const sh = SpreadsheetApp.openById(TRACKER_SHEET_ID).getSheetByName("submissions");
+  if (!sh || !recordId) return null;
+  const data = sh.getDataRange().getValues();
+  const headers = data[0].map(h => String(h).toLowerCase().trim());
+  const at = function (row, name) { return String(row[headers.indexOf(name)] || "").trim(); };
+  for (let i = 1; i < data.length; i++) {
+    if (at(data[i], "record_id") !== String(recordId)) continue;
+    return { submittedBy: at(data[i], "submitted_by"), status: at(data[i], "approval_status").toLowerCase(), reviewer: at(data[i], "reviewer") };
+  }
+  return null;
+}
+function cardSignoff_(recordId, card) {
+  const filler = accountNamed_(card.submittedBy);
+  const out = {
+    filledBy: { name: card.submittedBy, email: (filler && filler.email) || "" },
+    approvedBy: null,
+  };
+  if (card.status !== "approved") return out;
+  const record = readSignoff_(recordId);
+  if (record) {
+    out.approvedBy = {
+      username: record.approved_by_username, name: record.approved_by_name, email: record.approved_by_email,
+      approvedAt: record.approved_at, signature: record.signature, signedAt: record.signed_at,
+    };
+  } else if (card.reviewer) {
+    // Approved before sign-offs existed, or filed already approved.
+    const who = accountNamed_(card.reviewer);
+    out.approvedBy = { username: (who && who.username) || "", name: card.reviewer, email: (who && who.email) || "", approvedAt: "", signature: "", signedAt: "" };
+  }
+  return out;
+}
+
+// Readable by reviewers and by the person who filed the card.
+function getCardSignoff_(params) {
+  const s = verifySession_(params.session);
+  if (!s) return response({ status: "error", message: "unauthorized" });
+  const card = signoffCard_(params.recordId);
+  if (!card) return response({ status: "error", message: "not-found" });
+  if (CARD_REVIEW_ROLES.indexOf(s.role) < 0 && !isMyName_(s.username, card.submittedBy)) {
+    return response({ status: "error", message: "not-your-card" });
+  }
+  return response({ status: "ok", signoff: cardSignoff_(params.recordId, card) });
+}
+
+// Adds the approver's signature to a card that is already approved: only by the
+// person recorded (or named) as its approver.
+function signCard_(params) {
+  const s = verifySession_(params.session);
+  if (!s) return response({ status: "error", message: "unauthorized" });
+  if (CARD_REVIEW_ROLES.indexOf(s.role) < 0) return response({ status: "error", message: "not-allowed" });
+  const card = signoffCard_(params.recordId);
+  if (!card) return response({ status: "error", message: "not-found" });
+  if (card.status !== "approved") return response({ status: "error", message: "sign-needs-approval" });
+  const record = readSignoff_(params.recordId);
+  const mine = record
+    ? String(record.approved_by_username).toLowerCase() === String(s.username).toLowerCase()
+    : isMyName_(s.username, card.reviewer);
+  if (!mine) return response({ status: "error", message: "not-the-approver" });
+  const checked = checkSignPin_(s, params.pin);
+  if (checked.error) return response({ status: "error", message: checked.error });
+  const fresh = approvalRecord_(s, checked.signature);
+  if (record) fresh.approved_at = record.approved_at;
+  writeSignoff_(params.recordId, fresh);
+  return response({ status: "ok", signoff: cardSignoff_(params.recordId, card) });
 }
 
 // ── Requests for more access (signed-in people) ───────────────────────────────

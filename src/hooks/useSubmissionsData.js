@@ -2,6 +2,7 @@ import { recomputeActual } from '../utils/workTime';
 import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback } from 'react';
 import { sessionParam } from '../data/session';
+import { signatureErrorText } from '../data/signature';
 
 // What the server's answers to a card edit mean, in words.
 const EDIT_ERRORS = {
@@ -10,6 +11,8 @@ const EDIT_ERRORS = {
   'already-approved': 'This card was approved in the meantime, so it can no longer be changed.',
   'not-found': 'This card could not be found. It may have been removed.',
 };
+// The approval is refused as a whole for these, so the reviewer can try again.
+const PIN_ERRORS = ['wrong-pin', 'pin-locked', 'pin-blocked', 'no-signature-pin', 'not-allowed', 'sign-needs-approval'];
 async function postCardEdit(fields) {
   // The signed-in session goes with every edit: the server checks who is asking.
   const body = new URLSearchParams({ payload: JSON.stringify({ action: 'updateSubmission', ...fields }), ...sessionParam() });
@@ -18,8 +21,11 @@ async function postCardEdit(fields) {
     let json = null;
     try { json = await res.json(); } catch { /* unreadable reply */ }
     if (!json) return { ok: false, error: 'The server did not answer. Check the connection and try again.' };
-    if (json.status !== 'ok') return { ok: false, error: EDIT_ERRORS[json.message] || json.message || 'unknown error' };
-    return { ok: true };
+    if (json.status !== 'ok') {
+      if (PIN_ERRORS.includes(json.message)) return { ok: false, pinProblem: true, error: signatureErrorText(json.message) };
+      return { ok: false, error: EDIT_ERRORS[json.message] || json.message || 'unknown error' };
+    }
+    return { ok: true, signed: !!json.signed };
   } catch (e) {
     return { ok: false, error: e.message };
   }
@@ -260,8 +266,8 @@ export function useSubmissionsData() {
   }, [fetchData]);
 
   // Supervisor review decision - approve/deny/etc. Only patches review fields.
-  const reviewSubmission = useCallback(async ({ recordId, reviewer, approvalStatus, reviewDate, reviewComments }) => {
-    const r = await postCardEdit({ recordId, reviewOnly: true, reviewer, approvalStatus, reviewDate, reviewComments });
+  const reviewSubmission = useCallback(async ({ recordId, reviewer, approvalStatus, reviewDate, reviewComments, signPin }) => {
+    const r = await postCardEdit({ recordId, reviewOnly: true, reviewer, approvalStatus, reviewDate, reviewComments, ...(signPin ? { signPin } : {}) });
     setTimeout(fetchData, 3000);
     return r;
   }, [fetchData]);

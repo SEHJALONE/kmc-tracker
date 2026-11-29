@@ -7,6 +7,8 @@ import { parsePpe } from '../utils/ppe';
 import { delayLabel } from '../utils/delay';
 import { TOKENS, css, esc, pill, stamp, safeName, topBar, hero, kpiBand, htmlToPdf, planPageCuts } from './reportKit';
 import { TRAVEL_CARD_DOC } from '../data/travelCardRef';
+import { fetchCardSignoff } from '../data/signature';
+import { getSession } from '../data/session';
 
 // Tests and callers import these from here.
 export { esc, planPageCuts };
@@ -62,6 +64,22 @@ function ppeText(raw) {
 
 const actPill = st => { const [t, l] = ACT_STATUS[st] || ['none', st || 'Not set']; return pill(t, l); };
 const approvalPill = st => { const [t, l] = APPROVAL[st] || ['slate', st || 'Not reviewed']; return pill(t, l); };
+
+// The sign-off block: who filled the card, who approved it, and their signature
+// (or an empty line to sign the printout).
+function signoffPeople(sub) {
+  const filled = sub.signoff?.filledBy?.name ? sub.signoff.filledBy : { name: sub.submittedBy || '' };
+  const approved = sub.approvalStatus === 'approved'
+    ? sub.signoff?.approvedBy || { name: sub.reviewer || '' }
+    : null;
+  const who = p => (p?.name ? `<b>${esc(p.name)}</b>${p.email ? `<br/><span class="muted">${esc(p.email)}</span>` : ''}` : '-');
+  const image = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(approved?.signature || '') ? approved.signature : '';
+  return `<dl class="kv" style="margin-top:12px">
+      <dt>Filled by</dt><dd>${who(filled)}</dd>
+      <dt>Approved by</dt><dd>${who(approved)}</dd></dl>
+      ${image ? `<div style="margin-top:12px"><img src="${image}" alt="Signature" style="max-width:220px;max-height:80px;background:#fff;border-radius:4px;padding:4px"/></div>` : ''}
+      <div class="sign" style="--sn:1;max-width:260px${image ? ';margin-top:4px' : ''}"><div>Approver signature</div></div>`;
+}
 
 // ── STATION REPORT ──────────────────────────────────────────────────────────
 export function stationReportHTML(sub, { theme = 'light' } = {}) {
@@ -138,7 +156,7 @@ export function stationReportHTML(sub, { theme = 'light' } = {}) {
       <dt>Status</dt><dd>${approvalPill(sub.approvalStatus)}</dd>
       <dt>Review date</dt><dd>${fmtDate(sub.reviewDate)}</dd></dl>
       ${sub.reviewComments ? `<div class="note" style="margin-top:8px">${esc(sub.reviewComments)}</div>` : ''}
-      <div class="sign"><div>Operator / Team lead signature</div><div>Supervisor signature</div></div></div>`;
+      ${signoffPeople(sub)}</div>`;
 
   return `<div class="rp"><style>${css(t)}</style>
     ${topBar(t, 'Station Report', [DOC_CODE, `Generated ${stamp()}`])}
@@ -304,7 +322,14 @@ export const stationReportFileName = sub =>
 export const busReportFileName = vin => `Full_Bus_Report_${safeName(vin)}_${new Date().toISOString().slice(0, 10)}.pdf`;
 
 // save:false returns the jsPDF document instead of downloading it (email, tests, previews).
-export function downloadStationReport(sub, { theme = 'light', save = true } = {}) {
+export async function downloadStationReport(sub, { theme = 'light', save = true } = {}) {
+  // Names, emails and the signature are not in the public records: ask the
+  // server. Without them (signed out, offline) the report still prints.
+  const recordId = sub.recordId || sub.id;
+  if (!sub.signoff && recordId && getSession()) {
+    const r = await fetchCardSignoff(recordId);
+    if (r.ok) sub = { ...sub, signoff: r.signoff };
+  }
   return htmlToPdf(stationReportHTML(sub, { theme }), { theme, save, fileName: stationReportFileName(sub), footer: DOC_FOOTER });
 }
 

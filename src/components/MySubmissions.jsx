@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useSubmissionsData } from '../hooks/useSubmissionsData';
+import CardSignoff from './SignOff';
 import ThemeSwitch from './ui/ThemeSwitch';
 import { StatTile } from './ui/Charts';
 import { stationLineOf } from '../data/stations';
@@ -36,6 +38,7 @@ export default function MySubmissions({ onBack, onToggleTheme = null, onEdit, th
   const mono    = "'Inter', system-ui, sans-serif";
 
   const { submissions, loading } = useSubmissionsData();
+  const [openSignoff, setOpenSignoff] = useState('');
 
   const mine = currentUserName
     ? submissions.filter(s => s.submittedBy === currentUserName).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
@@ -86,7 +89,8 @@ export default function MySubmissions({ onBack, onToggleTheme = null, onEdit, th
           const img = lineId ? LINE_IMAGE[lineId] : null;
           const canEdit = item.approvalStatus !== 'approved';
           return (
-            <div key={item.id} style={{
+            <div key={item.id}>
+            <div style={{
               borderRadius: 10, overflow: 'hidden', position: 'relative',
               border: `1px solid ${border}`,
               backgroundImage: img ? `url('${img}')` : 'none',
@@ -114,7 +118,16 @@ export default function MySubmissions({ onBack, onToggleTheme = null, onEdit, th
                 ) : (
                   <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', fontFamily: mono, flexShrink: 0 }}>Locked</div>
                 )}
+                <button type="button" className="kmc-btn" aria-expanded={openSignoff === item.id} style={{ flexShrink: 0, padding: '6px 12px', fontSize: 11 }}
+                  onClick={() => setOpenSignoff(o => (o === item.id ? '' : item.id))}>Sign-off</button>
               </div>
+            </div>
+            {openSignoff === item.id && (
+              <CardSignoff recordId={item.recordId} role="user" fullName={currentUserName || ''}
+                filledBy={{ name: item.submittedBy || '' }}
+                approvedBy={item.approvalStatus === 'approved' ? { name: item.reviewer || '' } : null}
+                style={{ marginTop: 8, marginBottom: 0 }} />
+            )}
             </div>
           );
         })}

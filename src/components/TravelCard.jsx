@@ -195,6 +195,11 @@ import { useStationConsumables } from '../hooks/useStationConsumables';
 import { TRAVEL_CARD_DOC } from '../data/travelCardRef';
 import { JO_LINES, catalogLineMatches } from '../data/jobOrders';
 import { vinProblem, registeredModels, keepLocalVin } from '../utils/vinCheck';
+import MyActivities from './MyActivities';
+import CardSignoff, { SignOffSection, PinField, useMySignature } from './SignOff';
+import { rememberActivity } from '../utils/stationActivities';
+import { signCard, signatureErrorText } from '../data/signature';
+import { cachedProfile } from '../data/profile';
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 const R = "#dc2626";
@@ -510,6 +515,10 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   const [appStatus, setAppStatus] = useState("");
   const [revDate, setRevDate] = useState(new Date().toISOString().slice(0, 10));
   const [revComments, setRevComments] = useState("");
+  // PIN for adding my signature when I file a card as approved. Never saved.
+  const [signPin, setSignPin] = useState("");
+  const [signedTick, setSignedTick] = useState(0);
+  const mySignature = useMySignature(role);
 
   // Done
   const [submission, setSubmission] = useState(null);
@@ -792,6 +801,20 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   const vinWrong = () => vinProblem(catalog.projectVins, { project: curProj, busModel, vin });
   const vinOptions = [...new Set([...catalogVinsForModel, ...localVins])];
   const revName = reviewer === "__other__" ? revOther : reviewer;
+
+  // Names and email for the sign-off section, before the server has the card.
+  const myEmail = cachedProfile().email;
+  const myUsername = (() => { try { return localStorage.getItem("kmc_username") || ""; } catch { return ""; } })();
+  const person = name => (name ? { name, email: name === currentUserName ? myEmail : "" } : null);
+  const iAmReviewer = !!currentUserName && revName === currentUserName;
+
+  // An activity of my own: on this card now, and offered again at this station.
+  function addOwnActivity(name) {
+    const n = name.trim();
+    if (!n || acts.includes(n) || otherActs.includes(n)) return;
+    setOtherActs(p => [...p, n]);
+    rememberActivity(curCode, n);
+  }
 
   // The shared consumables list loads asynchronously — if it arrives (or
   // changes) after a station was picked, fold any new names into the card.
@@ -1079,6 +1102,9 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     if (lineMismatch) { alert(`Station ${curCode} does not belong to ${saveLine}. Go back to the first page and pick the line and station again.`); return; }
     if (!revName) { alert("Enter a reviewer name."); return; }
     if (!appStatus) { alert("Select an approval status."); return; }
+    const pin = appStatus === "approved" && iAmReviewer ? signPin : "";
+    if (pin && pin.length !== 4) { alert("The signing PIN is 4 digits. Leave it empty to file without a signature."); return; }
+    setSignPin("");
 
     // save qty memory, custom consumables & station staff on submit
     saveQtyMemory(resQtys, curCode);
@@ -1122,6 +1148,13 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
       setGsStatus("Saved to production records.");
       if (onSubmitSuccess) onSubmitSuccess();
       afterFiled(sub);
+      // The signature is a separate, signed-in request once the card is on file.
+      if (pin) {
+        const signed = await signCard(sub.recordId, pin);
+        setGsStatus(signed.ok ? "Saved to production records, with your signature."
+          : `Saved to production records, without your signature: ${signatureErrorText(signed.error)}`);
+        setSignedTick(n => n + 1);
+      }
     } catch {
       setGsStatus("Could not reach Google Sheets. Download the record below.");
     }
@@ -1172,7 +1205,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setAttachmentFile(null); setAttachmentB64(null); setAttachmentName(''); setAttachmentMime('');
     setCorrAction(""); setOrComments("");
     setRcaMethod(""); setWhy1(""); setWhy2(""); setWhy3(""); setWhy4(""); setWhy5(""); setFiveCategory(""); setPreventiveAction("");
-    setReviewer(""); setRevOther("");
+    setReviewer(""); setRevOther(""); setSignPin("");
     setAppStatus(""); setRevComments(""); setSubmission(null); setGsStatus(""); setEmailStatus("");
     setBusModel(km); setCurProj(kp); setVin(kv);
     // Stay on the same line + station and reload its memory (operators,
@@ -1482,9 +1515,10 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
             <div style={css.subHd}>Other activity (not in list)</div>
             <div style={css.addRow}>
               <input style={css.addInp} value={otherActName} onChange={e => setOtherActName(e.target.value)} placeholder="Activity description…"
-                onKeyDown={e => { if (e.key === "Enter") { const n = otherActName.trim(); if (n && !acts.includes(n) && !otherActs.includes(n)) { setOtherActs(p => [...p, n]); } setOtherActName(""); } }} />
-              <button style={css.addBtn} onClick={() => { const n = otherActName.trim(); if (n && !acts.includes(n) && !otherActs.includes(n)) { setOtherActs(p => [...p, n]); } setOtherActName(""); }}>+ ADD</button>
+                onKeyDown={e => { if (e.key === "Enter") { addOwnActivity(otherActName); setOtherActName(""); } }} />
+              <button style={css.addBtn} onClick={() => { addOwnActivity(otherActName); setOtherActName(""); }}>+ ADD</button>
             </div>
+            <MyActivities code={curCode} fullName={currentUserName || ""} exclude={[...acts, ...otherActs]} onAdd={addOwnActivity} />
           </div>
         </div>
 
@@ -1857,6 +1891,11 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
           <Inp label="Comments (optional)" value={revComments} onChange={e => setRevComments(e.target.value)} placeholder="Any notes from the reviewer…" />
         </div>
 
+        <SignOffSection filledBy={person(currentUserName)} approvedBy={appStatus === "approved" ? person(revName) : null}
+          notApproved="Shown once the card is approved" style={{ margin: "0 20px 14px" }}>
+          {appStatus === "approved" && iAmReviewer && <PinField mine={mySignature} value={signPin} onChange={setSignPin} />}
+        </SignOffSection>
+
         <div style={css.nav2}>
           <button style={{ ...css.btnS, marginTop: 0, flex: .35 }} onClick={() => goTo(hasDowntime ? 2 : 1)}>← Back</button>
           <button style={{ ...css.btnP, marginTop: 0, flex: 1 }} onClick={submit}>Submit travel card</button>
@@ -2060,6 +2099,11 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
             </div>
           )}
         </div>}
+
+        <CardSignoff recordId={submission.recordId} role={role} username={myUsername} fullName={currentUserName || ""}
+          filledBy={person(submission.submittedBy || currentUserName)}
+          approvedBy={submission.approvalStatus === "approved" ? person(submission.reviewer) : null}
+          refreshKey={`${gsStatus}|${signedTick}`} style={{ margin: "0 20px 14px" }} />
 
         <div style={{ fontSize: 11, textAlign: "center", color: T.dim, fontFamily: T.mono, marginBottom: 8 }}>{gsStatus}</div>
         {emailStatus && <div style={{ fontSize: 11, textAlign: "center", color: T.dim, fontFamily: T.mono, margin: "-4px 20px 8px" }}>{emailStatus}</div>}

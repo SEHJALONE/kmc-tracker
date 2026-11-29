@@ -47,3 +47,10 @@ local secrets are in the git-ignored `archive/email-keys/.env.saved`.
 3. The "Daily/Weekly" choice in the Email Report dialogs still only sends at the moment you press Send (it is not a per-user schedule). The real automatic send is the single daily trigger above.
 4. Make sure only ONE project has the daily trigger (delete the standalone "Mail" project if it still exists).
 5. Uncommitted and unrelated: `/jobs` machine-shop work (jobs.html, src/jobs, tools/job-orders) and `src/hooks/useScoreboardData.js`.
+
+## Signatures and Travel Card sign-off (Nov 2026)
+**Live only after both steps, script first:** paste `Code-with-email.gs` into the live script and deploy a new version, then push the site.
+- Supervisors and above upload a signature (PNG, JPEG, PDF) and set a 4-digit PIN in Settings; the account password is needed for either.
+- The signature goes on a card only with the PIN (when approving, or later by that approver). Approving without it still works.
+- Signature and PIN hash: `signature`, `pin_hash`, `pin_fails` columns of `DynamicUsers`. Card sign-offs: `card_signoffs` tab. All in the private sheet; the PIN hash is keyed with the `sign_pin_secret` script property.
+- 5 wrong PINs pause signing for 10 minutes; 15 in a row block the PIN until a new one is set.

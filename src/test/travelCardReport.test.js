@@ -61,3 +61,25 @@ describe('report HTML', () => {
     expect(fmtDur(-3)).toBe('-');
   });
 });
+
+describe('station report sign-off', () => {
+  const SIG = 'data:image/png;base64,iVBORw0KGgo=';
+  const signoff = { filledBy: { name: 'Op One', email: 'op@kmc.example' }, approvedBy: { name: 'Sue Super', email: 'sue@kmc.example', signature: SIG } };
+
+  it('names who filled and who approved, with emails and the signature', () => {
+    const html = stationReportHTML(card({ approvalStatus: 'approved', signoff }));
+    for (const text of ['Filled by', 'op@kmc.example', 'Approved by', 'sue@kmc.example', SIG]) expect(html).toContain(text);
+  });
+
+  it('shows no approver or signature on a card that is not approved', () => {
+    const html = stationReportHTML(card({ approvalStatus: 'rejected', signoff }));
+    expect(html).not.toContain(SIG);
+    expect(html).not.toContain('Sue Super</b>');
+    expect(html).toContain('Approver signature');
+  });
+
+  it('ignores a signature that is not a plain image', () => {
+    const bad = { ...signoff, approvedBy: { name: 'X', signature: '" onerror="alert(1)' } };
+    expect(stationReportHTML(card({ approvalStatus: 'approved', signoff: bad }))).not.toContain('onerror');
+  });
+});
