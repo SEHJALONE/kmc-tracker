@@ -54,7 +54,15 @@ export function loadScripts(sources, { aliases = [], quota = 100 } = {}) {
   const mail = [];
   const bytes = buf => [...buf].map(b => (b > 127 ? b - 256 : b));
   const toBuf = v => (Array.isArray(v) ? Buffer.from(v.map(b => b & 0xff)) : Buffer.from(String(v), 'utf8'));
-  const blob = (arr, type, name) => ({ getDataAsString: () => toBuf(arr).toString('utf8'), getName: () => name, getContentType: () => type });
+  const blob = (arr, type, name) => ({ getDataAsString: () => toBuf(arr).toString('utf8'), getBytes: () => bytes(toBuf(arr)), getName: () => name, getContentType: () => type });
+  const drive = new Map();
+  const driveFile = content => {
+    const id = randomUUID();
+    const file = { getId: () => id, getBlob: () => content, trashed: false, setTrashed(v) { file.trashed = v; } };
+    drive.set(id, file);
+    return file;
+  };
+  const folder = { getId: () => 'folder-1', createFile: driveFile };
   const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
   const sandbox = {
     console, JSON, Date, Math, Object, Array, String, Number, Error, parseInt, parseFloat, isNaN,
@@ -64,6 +72,7 @@ export function loadScripts(sources, { aliases = [], quota = 100 } = {}) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v), deleteProperty: k => props.delete(k) }) },
     HtmlService: { createHtmlOutput: h => ({ setTitle() { return this; }, getContent: () => h }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    DriveApp: { createFolder: () => folder, getFolderById: () => folder, getFileById: id => drive.get(id) },
     SpreadsheetApp: { openById: id => (id.startsWith('1TS2') ? sheets.priv : sheets.tracker) },
     Utilities: {
       Charset: { UTF_8: 'utf8' }, DigestAlgorithm: { SHA_256: 'sha256' },
@@ -73,6 +82,7 @@ export function loadScripts(sources, { aliases = [], quota = 100 } = {}) {
       base64EncodeWebSafe: v => toBuf(v).toString('base64url'),
       base64DecodeWebSafe: s => bytes(Buffer.from(String(s), 'base64url')),
       base64Decode: s => bytes(Buffer.from(String(s), 'base64')),
+      base64Encode: v => toBuf(v).toString('base64'),
       newBlob: (arr, type, name) => blob(arr, type, name),
       formatDate: d => new Date(d).toISOString(),
       sleep() {},

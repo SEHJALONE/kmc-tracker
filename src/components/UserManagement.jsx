@@ -15,6 +15,7 @@ const ROLE_OPTIONS = [
   { value: 'director',   label: 'Director',       color: '#0ea5e9' },
   { value: 'useradmin',  label: 'User Admin',     color: '#a855f7' },
   { value: 'cee',        label: 'Cost Estimations Engineer', color: '#0f766e' },
+  { value: 'cadeng',     label: 'CAD Engineer', color: '#0369a1' },
 ];
 
 // Supplementary roles a user can hold ON TOP OF their primary Role above —
@@ -22,6 +23,7 @@ const ROLE_OPTIONS = [
 // every other role check in the app still looks at the primary `role` field.
 const SUPPLEMENTARY_ROLE_OPTIONS = [
   { value: 'cee', label: 'Cost Estimations Engineer', color: '#0f766e' },
+  { value: 'cadeng', label: 'CAD Engineer (station drawings)', color: '#0369a1' },
   { value: 'typeapproval', label: 'Type Approvals (VIN register)', color: '#4338ca' },
   { value: 'otherlines', label: 'Work on other lines (job orders)', color: '#b45309' },
 ];

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useSheetData, filterByDateRange, normVin } from './hooks/useSheetData';
 import { useStationTimes } from './hooks/useStationTimes';
 import { useCatalog } from './hooks/useCatalog';
@@ -37,6 +37,9 @@ import OtherProjectsPage from './components/jobs/OtherProjectsPage';
 import ShopFloor from './components/ShopFloor';
 import { isMachineShopLead, seesAllJobLines, viewLines, mayWorkOtherLines } from './data/jobOrders';
 import { useSubmissionsData } from './hooks/useSubmissionsData';
+import { canManageDrawings } from './drawings/permissions';
+// Loaded only when opened, so the CAD and PDF libraries do not slow the tracker.
+const DrawingLibrary = lazy(() => import('./drawings/DrawingLibrary'));
 
 // ── Theme helpers ──────────────────────────────────────────────────────────────
 function getInitialTheme() {
@@ -388,6 +391,7 @@ export default function App() {
       onSelectTypeApprovals={hasTypeApproval ? () => setMode('type-approvals') : null}
       onSelectJobOrders={hasJobOrders ? () => setMode('job-orders') : null}
       onSelectShopFloor={hasShopFloor ? () => setMode('shop-floor') : null}
+      onSelectDrawings={canManageDrawings(role, roles) ? () => setMode('drawings') : null}
       onSelectOtherProjects={hasOtherProjects ? () => setMode('other-projects') : null}
       onSelectMyJobs={hasMyJobs ? () => { setTcView('jobs'); setMode('travelcard'); } : null}
       role={role}
@@ -413,6 +417,12 @@ export default function App() {
 
   if (mode === 'other-projects') return (
     <OtherProjectsPage catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog} currentUserName={currentUserName || ''} onBack={() => setMode('home')} />
+  );
+
+  if (mode === 'drawings' && canManageDrawings(role, roles)) return (
+    <Suspense fallback={<p style={{ padding: 24 }}>Loading station drawings…</p>}>
+      <DrawingLibrary catalog={catalog} onBack={() => setMode('home')} theme={theme} onToggleTheme={toggleTheme} userName={username} />
+    </Suspense>
   );
 
   if (mode === 'shop-floor') return (

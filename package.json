@@ -16,6 +16,7 @@
     "cors": "^2.8.6",
     "docx": "^9.7.1",
     "dotenv": "^17.4.2",
+    "dxf-viewer": "^1.0.51",
     "express": "^5.2.1",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
@@ -23,10 +24,12 @@
     "node-cron": "^4.2.1",
     "nodemailer": "^8.0.10",
     "online-3d-viewer": "^0.18.0",
+    "pdfjs-dist": "^6.5.438",
     "pptxgenjs": "^4.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "resend": "^6.17.2",
+    "three": "^0.186.1",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

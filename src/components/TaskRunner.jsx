@@ -10,6 +10,7 @@ import { MachineShopJobsLive } from './jobs/MachineShopJobs';
 import JobWaste from './jobs/JobWaste';
 import { JobCommentsLive } from './jobs/JobComments';
 import { isOtherTask } from '../data/jobOrders';
+import TaskDrawings from '../drawings/TaskDrawings';
 
 // Start/End Travel Card: pick the bus and station, press Start, tick activities
 // off as they are done, press Close. Closing opens the normal card with the
@@ -348,6 +349,7 @@ export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOn
           {task.ownerName && readOnly && <> · run by <strong>{task.ownerName}</strong></>}
         </div>
         <TaskClock task={task} now={now} />
+        <TaskDrawings task={task} />
         <div className="tr-facts">
           <div><span>Started</span><strong>{fmtDay(task.startedAt)}</strong></div>
           <div><span>Expected end</span><strong style={{ color: overdue ? R : undefined }}>{fmtDay(task.expectedEnd)}</strong></div>

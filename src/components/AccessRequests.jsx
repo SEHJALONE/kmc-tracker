@@ -87,6 +87,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
     supervisorLines: {},     // supervisor: { [lineId]: true } — which lines to show stations for
     canAccessTracker: true,  // whether this account can open the Bus Tracker module
     ceeAccess: false,        // supplementary role, independent of the primary role above
+    cadAccess: false,        // supplementary role: CAD Engineer (station drawings)
     typeApprovalAccess: false, // supplementary role: Type Approvals (VIN register)
     otherLinesAccess: false, // supplementary role: may pick another line's job orders
   });
@@ -116,6 +117,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
       assignedStation: '', assignedLines: {}, assignedStations: preselectedStations,
       stationLine: preselectedStationLine, supervisorLines: preselectedLines, canAccessTracker: true,
       ceeAccess: !!req.ceeInterest,
+      cadAccess: false,
       typeApprovalAccess: !!req.typeApprovalInterest,
       otherLinesAccess: false,
     });
@@ -170,7 +172,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
       canAccessTracker: form.canAccessTracker,
       // Supplementary roles on top of the primary role above — see the
       // DYNAMIC_USERS_HEADERS "roles" comment in APPS_SCRIPT_CATALOG.md.
-      roles: [form.ceeAccess && 'cee', form.typeApprovalAccess && 'typeapproval', form.otherLinesAccess && 'otherlines'].filter(Boolean),
+      roles: [form.ceeAccess && 'cee', form.cadAccess && 'cadeng', form.typeApprovalAccess && 'typeapproval', form.otherLinesAccess && 'otherlines'].filter(Boolean),
     };
 
     const result = await createUser(newUser);
@@ -637,6 +639,22 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
                 <span style={{ fontSize: 13, color: text }}>Cost Estimations Engineer (CEE) access</span>
                 <span style={{ fontSize: 12, color: dim, marginLeft: 'auto' }}>
                   Supplementary - added on top of the role above
+                </span>
+              </label>
+              <label style={{
+                display: 'flex', alignItems: 'center', gap: 10,
+                padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
+                border: `1px solid ${inpBor}`, background: inpBg, marginTop: 8,
+              }}>
+                <input
+                  type="checkbox"
+                  checked={form.cadAccess}
+                  onChange={() => setForm(f => ({ ...f, cadAccess: !f.cadAccess }))}
+                  style={{ accentColor: R, width: 14, height: 14 }}
+                />
+                <span style={{ fontSize: 13, color: text }}>CAD Engineer (station drawings) access</span>
+                <span style={{ fontSize: 12, color: dim, marginLeft: 'auto' }}>
+                  Can upload, download and calibrate drawings
                 </span>
               </label>
               <label style={{

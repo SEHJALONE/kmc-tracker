@@ -147,7 +147,7 @@ function mailRateOk_(key, perHour) {
 }
 const MAIL_ROLE_LABEL = {
   user: "General User", supervisor: "Supervisor", manager: "Manager",
-  director: "Director", useradmin: "User Admin", systemadmin: "System Admin", cee: "Cost Estimations Engineer",
+  director: "Director", useradmin: "User Admin", systemadmin: "System Admin", cee: "Cost Estimations Engineer", cadeng: "CAD Engineer",
 };
 
 // ── Dashboard / scoreboard report ─────────────────────────────────────────────

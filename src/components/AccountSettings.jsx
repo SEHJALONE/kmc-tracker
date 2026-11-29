@@ -15,7 +15,7 @@ import {
 
 const ROLE_LABELS = {
   user: 'General user', supervisor: 'Supervisor', manager: 'Manager', director: 'Director',
-  useradmin: 'User admin', systemadmin: 'System admin', cee: 'Cost Estimations Engineer',
+  useradmin: 'User admin', systemadmin: 'System admin', cee: 'Cost Estimations Engineer', cadeng: 'CAD Engineer',
 };
 
 const field = { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 };
