@@ -151,4 +151,32 @@ export function serverLibrary(send = fetch, session = getSession) {
   };
 }
 
-export const library = DRAWINGS_ON_SERVER ? serverLibrary() : localLibrary(browserRows, browserKey);
+// What this computer holds, also once the server is in use, so it can be moved up.
+export const thisComputer = localLibrary(browserRows, browserKey);
+
+export const library = DRAWINGS_ON_SERVER ? serverLibrary() : thisComputer;
+
+/**
+ * Copies this computer's drawings to the server with their assignment, notes and
+ * measurements. A local copy is removed only once the server holds all of it. A
+ * name already on the server is left alone: the server's may be newer.
+ */
+export async function moveToServer(local, server, onProgress = () => {}) {
+  const there = new Set((await server.list()).map(r => r.name.toLowerCase()));
+  const records = await local.list();
+  let moved = 0;
+  const failed = [];
+  for (const [i, record] of records.entries()) {
+    onProgress(`Moving ${i + 1} of ${records.length}: ${record.name}`);
+    try {
+      if (there.has(record.name.toLowerCase())) throw new Error('a drawing with this name is already on the server');
+      const added = await server.add(new File([await local.file(record)], record.name));
+      await server.update(added.id, record);
+      await local.remove(record.id);
+      moved += 1;
+    } catch (error) {
+      failed.push(`${record.name}: ${error.message}`);
+    }
+  }
+  return { moved, failed };
+}

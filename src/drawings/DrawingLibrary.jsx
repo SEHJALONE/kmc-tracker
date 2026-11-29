@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import PageShell from '../components/ui/PageShell';
 import AssignDialog from './AssignDialog';
 import { ACCEPT, fileKind } from './fileKinds';
-import { isAssigned, library as defaultLibrary } from './library';
+import { isAssigned, library as defaultLibrary, moveToServer, thisComputer } from './library';
 import { openDwg } from './savedDrawings';
 import './library.css';
 
@@ -12,7 +12,7 @@ import './library.css';
 const DrawingWorkspace = lazy(() => import('./DrawingWorkspace'));
 
 export default function DrawingLibrary({
-  catalog = {}, onBack = null, theme, onToggleTheme, userName = '', library = defaultLibrary,
+  catalog = {}, onBack = null, theme, onToggleTheme, userName = '', library = defaultLibrary, local = thisComputer,
 }) {
   const [records, setRecords] = useState([]);
   const [picked, setPicked] = useState([]);       // ids ticked
@@ -21,12 +21,30 @@ export default function DrawingLibrary({
   const [notice, setNotice] = useState('');
   const [progress, setProgress] = useState('');
   const [find, setFind] = useState('');
+  const [onlyHere, setOnlyHere] = useState(0);   // drawings not yet on the server
   const inputRef = useRef(null);
 
   const refresh = useCallback(() => library.list()
     .then(setRecords)
     .catch(e => setNotice(e.message || 'The library could not be read.')), [library]);
   useEffect(() => { refresh(); }, [refresh]);
+
+  const countLocal = useCallback(() => {
+    if (library.onServer) local.list().then(found => setOnlyHere(found.length)).catch(() => setOnlyHere(0));
+  }, [library, local]);
+  useEffect(() => { countLocal(); }, [countLocal]);
+
+  const move = async () => {
+    try {
+      const { moved, failed } = await moveToServer(local, library, setProgress);
+      setNotice([`${moved} moved to the server.`, ...failed].join(' · '));
+    } catch (error) {
+      setNotice(`Nothing was moved: ${error.message}`);
+    }
+    setProgress('');
+    countLocal();
+    refresh();
+  };
 
   const upload = async files => {
     const added = [], failed = [];
@@ -83,6 +101,13 @@ export default function DrawingLibrary({
     <PageShell title="Station Drawings" subtitle="Upload, assign to stations, annotate" onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} wide>
       {!library.onServer && (
         <div className="dl-banner">These drawings are kept on <strong>this computer only</strong>. People see them on this computer, not on other devices, until server storage is switched on.</div>
+      )}
+
+      {library.onServer && onlyHere > 0 && (
+        <div className="dl-banner">
+          {onlyHere} drawing{onlyHere === 1 ? ' is' : 's are'} still only on this computer.{' '}
+          <button type="button" className="kmc-btn dl-glow" disabled={!!progress} onClick={move}>Move to the server</button>
+        </div>
       )}
 
       <div className="dl-toolbar kmc-panel"
