@@ -8,14 +8,11 @@ through the `@mlightcad/libredwg-web` build of it. Free of charge. No AutoCAD ne
 Once, on the computer of whoever uploads drawings:
 
 ```powershell
-npm install
+npm.cmd install
 ```
 
-Each time, leave this running while uploading:
-
-```powershell
-npm start
-```
+Each time, double-click **Start DWG converter** in this folder and leave its
+window open while uploading (or run `npm.cmd start` here).
 
 Then open a DWG in Station Drawings. It is converted and shown as DXF.
 
