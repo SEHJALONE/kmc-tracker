@@ -13,7 +13,7 @@ import { CATALOG_WRITE_URL } from '../data/catalogConfig';
 import { getSession } from '../data/session';
 import { newKey, seal, unseal } from './savedDrawings';
 
-export const DRAWINGS_ON_SERVER = false;
+export const DRAWINGS_ON_SERVER = true;
 
 const unique = list => [...new Set((Array.isArray(list) ? list : []).map(v => String(v).trim()).filter(Boolean))];
 
@@ -134,7 +134,10 @@ const fromBase64 = text => new Blob([Uint8Array.from(atob(text), c => c.charCode
 
 export function serverLibrary(send = fetch, session = getSession) {
   async function call(action, fields = {}) {
-    const body = new URLSearchParams({ action, session: session() || '', ...fields });
+    const token = session();
+    // Not signed in: the server would refuse anyway, so do not ask it.
+    if (!token) throw new Error('Please sign in again.');
+    const body = new URLSearchParams({ action, session: token, ...fields });
     const json = await (await send(CATALOG_WRITE_URL, { method: 'POST', body })).json();
     if (json.status !== 'ok') throw new Error(json.message || 'The server refused that.');
     return json;

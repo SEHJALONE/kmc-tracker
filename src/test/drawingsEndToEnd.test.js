@@ -111,3 +111,13 @@ describe('readiness check', () => {
     expect(readiness({ status: 'ok' })).toBe('unknown');
   });
 });
+
+describe('server library without a sign-in', () => {
+  it('does not contact the server', async () => {
+    let asked = false;
+    const lib = serverLibrary(async () => { asked = true; }, () => null);
+    await expect(lib.list()).rejects.toThrow(/sign in/);
+    expect(asked).toBe(false);
+  });
+});
+
