@@ -16,11 +16,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyPaintProcess } from '../../src/data/paintShopProcess.js';
+import { readCatalogCsv } from '../lib/read-tracker.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APPLY = process.argv.includes('--apply');
-const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-const READ_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=Catalog`;
 const cfg = fs.readFileSync(path.join(root, 'src/data/catalogConfig.js'), 'utf8');
 const WRITE_URL = /CATALOG_WRITE_URL\s*=\s*\n?\s*'([^']+)'/.exec(cfg)[1];
 
@@ -38,7 +37,7 @@ function parseCSV(t) {
   return rows;
 }
 const idx = k => (k === 'catalog' ? 0 : Number(k.split('.')[1]));
-const rows = parseCSV(await (await fetch(READ_URL + '&t=' + Date.now())).text())
+const rows = parseCSV(await readCatalogCsv())
   .filter(r => r[0] && r[0].startsWith('catalog')).sort((a, b) => idx(a[0]) - idx(b[0]));
 const live = JSON.parse(rows.map(r => r[1]).join(''));
 
