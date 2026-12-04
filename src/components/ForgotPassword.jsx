@@ -31,7 +31,7 @@ export default function ForgotPassword({ initialIdentifier = '', onClose, onDone
   const [confirm, setConfirm] = useState('');
   const [help, setHelp] = useState({ fullName: '', contact: '', message: '' });
   const [noEmail, setNoEmail] = useState('');      // why help was reached: 'no-email' | 'no-account' | 'mail-failed'
-  const [sentInfo, setSentInfo] = useState({ recent: false, from: '', accounts: 1 });
+  const [sentInfo, setSentInfo] = useState({ recent: false, from: '', accounts: 1, hint: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -45,7 +45,7 @@ export default function ForgotPassword({ initialIdentifier = '', onClose, onDone
       const r = await post({ action: 'requestPasswordReset', identifier: identifier.trim().toLowerCase() });
       if (r?.status !== 'ok') setError('Password reset is not available right now. Ask the system admin for help below.');
       else if (r.delivery === 'admin') { setNoEmail(r.reason || 'no-email'); go('help'); }
-      else { setSentInfo({ recent: r.note === 'recent', from: r.from || '', accounts: r.accounts || 1 }); go('code'); }
+      else { setSentInfo({ recent: r.note === 'recent', from: r.from || '', accounts: r.accounts || 1, hint: r.hint || '' }); go('code'); }
     } catch { setError(OFFLINE); }
     setBusy(false);
   }
@@ -105,8 +105,9 @@ export default function ForgotPassword({ initialIdentifier = '', onClose, onDone
         {step === 'code' && (<>
           <p style={note}>
             {sentInfo.recent
-              ? <>A code was already emailed for <strong>{identifier.trim()}</strong> in the last hour - use that one (it lasts 15 minutes), or wait and ask again.</>
-              : <>We've emailed a code to the address on <strong>{identifier.trim()}</strong>. It expires in 15 minutes.</>}
+              ? <>Three codes have already been emailed{sentInfo.hint ? <> to <strong>{sentInfo.hint}</strong></> : null} this hour. Any of them still works for 15 minutes after it was sent.</>
+              : <>We've emailed a code to {sentInfo.hint ? <strong>{sentInfo.hint}</strong> : <>the address on <strong>{identifier.trim()}</strong></>}. It expires in 15 minutes.</>}
+            {sentInfo.hint && <> If that is not your address, ask the system admin below.</>}
             {sentInfo.accounts > 1 && <> That email is on {sentInfo.accounts} accounts, so it lists one code per account: use the one for the account you want.</>}
             {' '}Not in your inbox? Check <strong>Spam</strong> and <strong>Promotions</strong>{sentInfo.from ? <> for mail from <strong>{sentInfo.from}</strong></> : null}.
           </p>

@@ -51,6 +51,9 @@ const ADMIN_NOTIFICATION_EMAILS = "kmcproductiondept@gmail.com, xcellencysehj@gm
 const MAIL_APP_URL = "https://kmc-tracker.vercel.app";
 const MAIL_SENDER_NAME = "KMC Tracker";
 const MAIL_MAX_RECIPIENTS = 50;
+// Recipients of the daily allowance kept back for password codes and password
+// help, so reminders and reports can never use up the lot.
+const MAIL_RESERVE = 25;
 const MAIL_MAX_ATTACHMENTS = 6;
 const MAIL_ATTACHMENT_TYPES = [
   "application/pdf", "image/png", "image/jpeg",
@@ -84,8 +87,12 @@ function mailError_(message) { return response({ status: "error", message: messa
 
 function mailSend_(opts) {
   const all = opts.to.length + (opts.bcc || []).length;
-  if (MailApp.getRemainingDailyQuota() < all) {
+  const left = MailApp.getRemainingDailyQuota();
+  if (left < all) {
     throw new Error("The daily email limit for the sending Gmail account is used up. Try again tomorrow.");
+  }
+  if (!opts.urgent && left - all < MAIL_RESERVE) {
+    throw new Error("The daily email limit is nearly used up; what is left is kept for password codes. Try again tomorrow.");
   }
   const msg = {
     htmlBody: opts.html,
@@ -348,6 +355,7 @@ function notifyCardSubmitted_(params) {
 // emails its owner when the expected end of the station time has passed, then
 // again every 6 hours until the task is closed or discarded.
 const TASK_REMINDER_EVERY_HOURS = 6;
+const TASK_REMINDER_MAX = 4;   // then silence: a forgotten task must not eat the daily email allowance
 
 function installTravelTaskReminderTrigger() {
   removeTravelTaskReminderTrigger();
@@ -363,6 +371,7 @@ function removeTravelTaskReminderTrigger() {
 // When the next reminder for this task is due (ms), or null if none is.
 function taskReminderDue_(task) {
   if (task.status !== "open") return null;
+  if (Number(task.reminderCount) >= TASK_REMINDER_MAX) return null;
   const started = new Date(task.startedAt).getTime();
   let firstAt = new Date(task.expectedEnd).getTime();
   if (isNaN(firstAt)) firstAt = started + (task.designedMin > 0 ? task.designedMin : 480) * 60000;
@@ -405,7 +414,7 @@ function runTravelTaskReminders(nowMs) {
               ["Designed time", t.designedMin ? t.designedMin + " min" : "—"],
               ["Activities ticked", done + " of " + (t.activities || []).length],
             ])) +
-          '<p style="color:#64748b;font-size:11px;">You will be reminded every ' + TASK_REMINDER_EVERY_HOURS + " hours until it is closed.</p>" +
+          '<p style="color:#64748b;font-size:11px;">You will be reminded every ' + TASK_REMINDER_EVERY_HOURS + " hours, " + TASK_REMINDER_MAX + " times at most.</p>" +
           mailButton_("Open the Travel Card", "#f59e0b")),
       });
     } catch (err) { Logger.log("Reminder for " + t.id + " failed: " + err); break; }
@@ -805,6 +814,16 @@ function runReportSchedules(nowMs) {
     recordSchedule_(s.id, result);
   });
   return sent;
+}
+
+// Run from the editor when someone says an email never arrived: how much of
+// today's allowance is left, and what happened to the last password codes.
+function checkMail() {
+  Logger.log("Emails (recipients) left today: " + MailApp.getRemainingDailyQuota() + " (" + MAIL_RESERVE + " kept for password codes)");
+  const sh = privateSs_().getSheetByName("mail_log");
+  const rows = sh ? sh.getDataRange().getValues().slice(1).slice(-20) : [];
+  rows.forEach(function (r) { Logger.log(r.join("  |  ")); });
+  checkSender();
 }
 
 // Run from the editor to see who the emails will come from. "Send mail as" must

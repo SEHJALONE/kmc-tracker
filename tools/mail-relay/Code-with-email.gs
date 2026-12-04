@@ -1266,7 +1266,11 @@ function login_(username, password, remember) {
 //    account or no email on it, it answers { delivery: "admin" } and the site
 //    offers the help request (submitPasswordHelp) that goes to the system admin.
 // 2. resetPassword (same username or email + code + new password) sets it.
-// Codes last 15 minutes and allow 5 tries; 3 code emails per account per hour.
+// Codes last 15 minutes and allow 5 tries; 3 code emails per account AND
+// destination address per hour (so a corrected address is served at once).
+// Only emails that actually went out count. The last 3 codes stay good until
+// they expire; changing the account's email ends the codes sent before it.
+// Every request is noted in the private "mail_log" tab (never the code).
 const RESET_TTL_SECONDS = 900;
 const RESET_MAX_TRIES = 5;
 const PASSWORD_MIN_LENGTH = 8;
@@ -1282,28 +1286,50 @@ function accountsFor_(identifier) {
   });
 }
 function resetKey_(username) { return "pwreset_" + String(username).toLowerCase(); }
+const RESET_SENDS_PER_HOUR = 3;
+const MAIL_LOG_HEADERS = ["timestamp", "kind", "account", "outcome", "quota_left"];
+function logMail_(kind, account, outcome) {
+  try {
+    getOrCreate(privateSs_(), "mail_log", MAIL_LOG_HEADERS)
+      .appendRow([new Date().toISOString(), kind, String(account).slice(0, 100), String(outcome).slice(0, 200), MailApp.getRemainingDailyQuota()]);
+  } catch (err) { Logger.log("mail_log: " + err); }
+}
+// The live codes of an account, dropped if they were sent to another address.
+function resetEntry_(user) {
+  let e = null;
+  try { e = JSON.parse(CacheService.getScriptCache().get(resetKey_(user.username)) || "null"); } catch (err) { e = null; }
+  if (!e || !Array.isArray(e.h)) return null;
+  return e.to === String(user.email || "").toLowerCase().trim() ? e : null;
+}
+// "john.okello@gmail.com" → "j***o@gmail.com": enough to spot an old address.
+function maskEmail_(email) {
+  const at = email.indexOf("@");
+  const name = email.slice(0, at);
+  return name.charAt(0) + "***" + (name.length > 2 ? name.charAt(name.length - 1) : "") + email.slice(at);
+}
 
 function requestPasswordReset_(params) {
   const toAdmin = function (reason) { return response({ status: "ok", sent: false, delivery: "admin", reason: reason || "" }); };
   const accounts = accountsFor_(params.identifier);
-  if (!accounts.length) return toAdmin("no-account");
+  const typed = String(params.identifier || "").toLowerCase().trim();
+  if (!accounts.length) { logMail_("password-code", typed, "no-account"); return toAdmin("no-account"); }
   const email = String(accounts[0].email || "").trim();
-  if (!email || !MAIL_EMAIL_RE.test(email)) return toAdmin("no-email");
-  // A code sent in the last hour still works; don't send more than 3 an hour.
-  // Its own key: "pwreset_<username>" holds the code itself (resetKey_).
-  if (!mailRateOk_("pwresetrate_" + String(params.identifier).toLowerCase().trim(), 3)) {
-    return response({ status: "ok", sent: false, delivery: "email", note: "recent", from: MAIL_FROM });
+  if (!email || !MAIL_EMAIL_RE.test(email)) { logMail_("password-code", accounts[0].username, "no-email"); return toAdmin("no-email"); }
+  const hint = typed.indexOf("@") > -1 ? "" : maskEmail_(email);
+  const cache = CacheService.getScriptCache();
+  const rateKey = "pwresetrate_" + typed + "|" + email.toLowerCase();
+  const sentSoFar = Number(cache.get(rateKey) || 0);
+  if (sentSoFar >= RESET_SENDS_PER_HOUR) {
+    logMail_("password-code", accounts[0].username, "held-hourly-limit");
+    return response({ status: "ok", sent: false, delivery: "email", note: "recent", from: MAIL_FROM, hint: hint });
   }
 
   // One code per account. When an email is on several accounts (shared admin
   // mailboxes), each account gets its own code in the same email, so whichever
   // account the person means can be reset with the email address alone.
-  const cache = CacheService.getScriptCache();
   const lines = accounts.map(function (u) {
     const n = parseInt(Utilities.getUuid().replace(/-/g, "").slice(0, 8), 16) % 1000000;
-    const code = ("000000" + n).slice(-6);
-    cache.put(resetKey_(u.username), JSON.stringify({ h: sign_(u.username + "|" + code), t: 0 }), RESET_TTL_SECONDS);
-    return { u: u, code: code };
+    return { u: u, code: ("000000" + n).slice(-6) };
   });
   const codeBlock = function (x) {
     return (lines.length > 1 ? '<p style="color:#94a3b8;font-size:12px;margin:12px 0 2px;">Account <strong>' + mailEsc_(x.u.username) + "</strong>" + (x.u.fullName ? " (" + mailEsc_(x.u.fullName) + ")" : "") + "</p>" : "") +
@@ -1314,18 +1340,25 @@ function requestPasswordReset_(params) {
     : "use this code to set a new password for <strong>" + mailEsc_(lines[0].u.username) + "</strong>.";
   try {
     mailSend_({
-      to: [email], subject: "[KMC Tracker] Your password reset code",
+      to: [email], urgent: true, subject: "[KMC Tracker] Your password reset code",
       html: mailCard_("#dc2626", "Password Reset", "KMC Bus Tracker · " + mailEsc_(mailKampalaNow_()),
         mailBox_('<p style="color:#94a3b8;font-size:13px;margin:0 0 12px;">Hi ' + mailEsc_(lines.length > 1 ? "there" : (lines[0].u.fullName || lines[0].u.username)) +
           ", " + who + " Codes expire in 15 minutes.</p>" + lines.map(codeBlock).join("") +
           '<p style="color:#64748b;font-size:11px;margin:12px 0 0;">If you did not ask for this, ignore this email; your password stays the same.</p>')),
     });
   } catch (err) {
-    lines.forEach(function (x) { cache.remove(resetKey_(x.u.username)); });
     Logger.log("Password reset email failed: " + (err && err.message || err));
+    logMail_("password-code", lines[0].u.username, "mail-failed: " + (err && err.message || err));
     return toAdmin("mail-failed");
   }
-  return response({ status: "ok", sent: true, delivery: "email", from: MAIL_FROM, accounts: lines.length });
+  lines.forEach(function (x) {
+    const old = resetEntry_(x.u);
+    const hashes = (old ? old.h : []).concat(sign_(x.u.username + "|" + x.code)).slice(-RESET_SENDS_PER_HOUR);
+    cache.put(resetKey_(x.u.username), JSON.stringify({ h: hashes, t: old ? old.t : 0, to: String(x.u.email || "").toLowerCase().trim() }), RESET_TTL_SECONDS);
+    logMail_("password-code", x.u.username, "sent");
+  });
+  cache.put(rateKey, String(sentSoFar + 1), 3600);
+  return response({ status: "ok", sent: true, delivery: "email", from: MAIL_FROM, accounts: lines.length, hint: hint });
 }
 
 // Help request from the sign-in page when a reset code cannot be emailed: sent
@@ -1353,7 +1386,7 @@ function submitPasswordHelp_(params) {
   const link = MAIL_APP_URL + (accounts.length === 1 ? "/?manage=" + encodeURIComponent(accounts[0].username) : "/?manage=");
   try {
     mailSend_({
-      to: [MAIL_FROM], subject: "[KMC Tracker] Password help request — " + id,
+      to: [MAIL_FROM], urgent: true, subject: "[KMC Tracker] Password help request — " + id,
       html: mailCard_("#dc2626", "Password Help Request", "KMC Bus Tracker · " + mailEsc_(mailKampalaNow_()),
         mailBox_('<p style="color:#94a3b8;font-size:13px;margin:0 0 14px;">Someone could not reset their password by email and asked the system admin for help.</p>' + mailTable_(rows)) +
         '<p style="color:#94a3b8;font-size:12px;">Confirm who they are, then set a new password for the account in User Management and tell them.</p>' +
@@ -1377,14 +1410,12 @@ function resetPassword_(params) {
   let u = null;
   accounts.forEach(function (a) {
     if (u) return;
-    let entry = null;
-    try { entry = JSON.parse(cache.get(resetKey_(a.username)) || "null"); } catch (err) { entry = null; }
-    if (entry && entry.h === sign_(a.username + "|" + code)) u = a;
+    const entry = resetEntry_(a);
+    if (entry && entry.h.indexOf(sign_(a.username + "|" + code)) > -1) u = a;
   });
   if (!u) {
     accounts.forEach(function (a) {
-      let entry = null;
-      try { entry = JSON.parse(cache.get(resetKey_(a.username)) || "null"); } catch (err) { entry = null; }
+      const entry = resetEntry_(a);
       if (!entry) return;
       entry.t = (entry.t || 0) + 1;
       if (entry.t >= RESET_MAX_TRIES) cache.remove(resetKey_(a.username));
