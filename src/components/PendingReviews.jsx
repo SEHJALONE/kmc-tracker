@@ -10,6 +10,7 @@ import { lineNeedsRepair, correctLineFor } from '../utils/stationLine';
 import { vinProblem } from '../utils/vinCheck';
 import CardSignoff, { PinField, useMySignature } from './SignOff';
 import { cachedProfile } from '../data/profile';
+import TabBar, { TabStage } from './ui/TabBar';
 
 // "2026-11-14T08:30" for a datetime-local box, from whatever the sheet holds.
 function toLocalInput(v) {
@@ -63,9 +64,9 @@ const statusOf = s => STATUS_LABEL[s] || [s || 'Unknown', '#64748b'];
 
 // Three views of the same cards: everything filed, the review queue, and the approved record.
 const TABS = [
-  { id: 'review', label: 'To review' },
-  { id: 'all', label: 'All submissions' },
-  { id: 'approved', label: 'Approved' },
+  { id: 'review', label: 'To review', short: 'Review', icon: 'review' },
+  { id: 'all', label: 'All submissions', short: 'All', icon: 'folder' },
+  { id: 'approved', label: 'Approved', icon: 'check' },
 ];
 const PAGE = 40;
 
@@ -235,7 +236,7 @@ Correct it with Edit details before approving, or send the card back.`); return;
         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(10,13,20,0.92) 0%, rgba(10,13,20,0.72) 58%, rgba(10,13,20,0.5) 100%)' }} />
         {onToggleTheme && <div style={{ position: 'absolute', top: 12, right: 14, zIndex: 2 }}><ThemeSwitch theme={theme} onToggle={onToggleTheme} /></div>}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', padding: '0 24px', gap: 14 }}>
-          <button onClick={onBack} className="kmc-btn" style={{ background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.25)', color: '#fff', backdropFilter: 'blur(6px)' }}>← Back</button>
+          <button onClick={onBack} className="kmc-btn">← Back</button>
           <div>
             <div className="kmc-title" style={{ color: '#fff', fontSize: 34, textShadow: '0 2px 10px rgba(0,0,0,0.4)' }}>Card Activity</div>
             <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.78)', letterSpacing: '0.02em', marginTop: 4 }}>Travel cards filed at your stations: submissions, reviews and approvals</div>
@@ -254,17 +255,14 @@ Correct it with Edit details before approving, or send the card back.`); return;
       </div>
 
       {!selected && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
-          {TABS.map(t => (
-            <button key={t.id} className={`kmc-btn${tab === t.id ? ' primary' : ''}`} onClick={() => { setTab(t.id); setLimit(PAGE); }}>
-              {t.label}
-              <span style={{ fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, background: tab === t.id ? 'rgba(255,255,255,0.22)' : 'var(--socket-bg)' }}>{tabCount[t.id]}</span>
-            </button>
-          ))}
+        <>
+          <TabBar tabs={TABS.map(t => ({ ...t, badge: tabCount[t.id] }))} value={tab} onChange={id => { setTab(id); setLimit(PAGE); }} label="Card lists" />
           <input value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE); }} placeholder="Search VIN, station, person…"
-            aria-label="Search cards" style={{ ...inp, width: 'auto', flex: '1 1 200px', maxWidth: 320, marginLeft: 'auto', borderRadius: 999, padding: '8px 14px' }} />
-        </div>
+            aria-label="Search cards" style={{ ...inp, display: 'block', maxWidth: 360, marginBottom: 16, borderRadius: 999, padding: '10px 16px' }} />
+        </>
       )}
+
+      <TabStage tabKey={tab} index={TABS.findIndex(t => t.id === tab)}>
 
       {loading && scoped.length === 0 && (
         <div style={{ textAlign: 'center', padding: '60px 20px', color: dim }}>Loading…</div>
@@ -510,6 +508,7 @@ Correct it with Edit details before approving, or send the card back.`); return;
           )}
         </div>
       )}
+      </TabStage>
 
       {toast && (
         <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 9999, background: toast.ok ? 'rgba(16,185,129,0.12)' : 'rgba(220,38,38,0.12)', border: `1px solid ${toast.ok ? 'rgba(16,185,129,0.35)' : 'rgba(220,38,38,0.35)'}`, borderLeft: `3px solid ${toast.ok ? GR : R}`, borderRadius: '0 6px 6px 0', padding: '10px 18px', fontSize: 12, fontFamily: fm, color: toast.ok ? GR : R }}>

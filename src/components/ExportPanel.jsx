@@ -7,6 +7,7 @@ import { buildSlidePDF } from '../export/buildSlidePDF';
 import { buildPDF } from '../export/buildPDF';
 import HiddenCoverSlide from './export/HiddenCoverSlide';
 import EmailModal from './export/EmailModal';
+import { createPortal } from 'react-dom';
 
 export default function ExportPanel({ buses, rows, allRows, metrics, filters = {}, dashboardRef, slideRef, onPresent, stationTimes = {}, theme = 'dark' }) {
   rows = rows ?? allRows ?? [];
@@ -194,8 +195,8 @@ export default function ExportPanel({ buses, rows, allRows, metrics, filters = {
         />
       )}
 
-      <div style={{
-        position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 200,
+      {createPortal(<div className="export-bar" style={{
+        position: 'fixed', bottom: 'var(--tb-h, 0px)', left: 0, right: 0, zIndex: 80, color: 'var(--text-primary)',
         display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
         borderTop: '1px solid var(--border-subtle)',
         background: 'var(--header-bg)', backdropFilter: 'blur(16px)',
@@ -249,7 +250,7 @@ export default function ExportPanel({ buses, rows, allRows, metrics, filters = {
         <span style={{ marginLeft: 'auto', fontSize: 9, color: 'var(--text-muted)', fontFamily: "'Inter', system-ui, sans-serif", letterSpacing: '0.08em' }}>
           {buses.length} BUS{buses.length !== 1 ? 'ES' : ''} · {rows.length} RECORDS
         </span>
-      </div>
+      </div>, document.body)}
 
       {toast && (
         <div style={{

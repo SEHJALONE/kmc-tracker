@@ -38,6 +38,7 @@ import ShopFloor from './components/ShopFloor';
 import { isMachineShopLead, seesAllJobLines, viewLines, mayWorkOtherLines } from './data/jobOrders';
 import { useSubmissionsData } from './hooks/useSubmissionsData';
 import { canManageDrawings } from './drawings/permissions';
+import TabBar, { TabStage } from './components/ui/TabBar';
 // Loaded only when opened, so the CAD and PDF libraries do not slow the tracker.
 const DrawingLibrary = lazy(() => import('./drawings/DrawingLibrary'));
 
@@ -107,9 +108,9 @@ const DEFAULT_FILTERS = {
 };
 
 const TABS = [
-  { id: 'tracker',   label: 'Line Tracker' },
-  { id: 'report',    label: 'Bus Report' },
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'tracker',   label: 'Line Tracker', short: 'Line',   icon: 'tracker' },
+  { id: 'report',    label: 'Bus Report',   short: 'Report', icon: 'report' },
+  { id: 'dashboard', label: 'Dashboard',    icon: 'dashboard' },
 ];
 
 function loadSavedFilters() {
@@ -777,15 +778,6 @@ export default function App() {
           >
             ← Home
           </button>
-          {TABS.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => { setView(tab.id); setMenuOpen(false); }}
-              className={`drawer-nav-btn ${view === tab.id ? 'active' : ''}`}
-            >
-              {tab.label}
-            </button>
-          ))}
           <button
             onClick={() => { setInfoOpen(true); setMenuOpen(false); }}
             className="drawer-nav-btn"
@@ -877,16 +869,6 @@ export default function App() {
           >
             ← Home
           </button>
-          {TABS.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setView(tab.id)}
-              className={`nav-btn ${view === tab.id ? 'active' : ''}`}
-              style={isTablet ? { padding: '6px 12px', fontSize: 11 } : {}}
-            >
-              {tab.label}
-            </button>
-          ))}
         </nav>
 
         <div style={{ flex: 1 }} />
@@ -991,6 +973,8 @@ export default function App() {
         </div>
       </header>
 
+      <TabBar tabs={TABS} value={view} onChange={setView} label="Bus tracker sections" className="tb-page" />
+
       {/* ── Main ── */}
       <main className="app-main" style={{ padding: '28px 32px', maxWidth: 1440, margin: '0 auto' }}>
 
@@ -1022,6 +1006,7 @@ export default function App() {
           theme={theme}
         />
 
+        <TabStage tabKey={view} index={TABS.findIndex(t => t.id === view)}>
         {/* Tracker legend — desktop/tablet only */}
         {view === 'tracker' && !isMobile && (
           <div style={{ display: 'flex', gap: 20, alignItems: 'center', marginBottom: 18, marginTop: -10 }}>
@@ -1110,6 +1095,7 @@ export default function App() {
             onOpenHandover={() => setMode('handover')}
           />
         )}
+        </TabStage>
       </main>
       {adminOpen && canEditCatalog && (
         <CatalogAdmin

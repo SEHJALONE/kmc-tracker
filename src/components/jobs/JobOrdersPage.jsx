@@ -9,6 +9,7 @@ import JobOrderSetup from './JobOrderSetup';
 import JobTracker from './JobTracker';
 import JobReport from './JobReport';
 import JobComments, { JobOrderAdmin } from './JobComments';
+import TabBar, { TabStage } from '../ui/TabBar';
 
 // Machine Shop job orders, for its supervisors (and admins):
 //   Tracker               which job orders are being machined now, and how far
@@ -19,7 +20,13 @@ import JobComments, { JobOrderAdmin } from './JobComments';
 //   Materials & machines  which machines cut each material type; add types
 //   Reports               a period's jobs, models, material cut and waste (PDF / CSV)
 
-const TABS = ['Job orders', 'Tracker', 'Cut lists', 'Materials & machines', 'Reports'];
+const TABS = [
+  { id: 'Job orders', label: 'Job orders', short: 'Orders', icon: 'orders' },
+  { id: 'Tracker', label: 'Tracker', icon: 'tracker' },
+  { id: 'Cut lists', label: 'Cut lists', short: 'Cuts', icon: 'cut' },
+  { id: 'Materials & machines', label: 'Materials & machines', short: 'Materials', icon: 'machines' },
+  { id: 'Reports', label: 'Reports', icon: 'report' },
+];
 const inp = { padding: '8px 10px', borderRadius: 10, border: '1px solid var(--input-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box' };
 
 function JobsTab({ catalog, jobData }) {
@@ -240,7 +247,7 @@ function MaterialsTab({ catalog, jobData }) {
 
 export default function JobOrdersPage({ catalog, onBack }) {
   const jobData = useJobData();
-  const [tab, setTab] = useState(TABS[0]);
+  const [tab, setTab] = useState(TABS[0].id);
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: '20px 16px 60px', color: 'var(--text-primary)' }}>
       <button className="kmc-btn" onClick={onBack} style={{ marginBottom: 16 }}>← Home</button>
@@ -252,14 +259,14 @@ export default function JobOrdersPage({ catalog, onBack }) {
         </div>
       )}
       {jobData.error && <div style={{ fontSize: 13, color: 'var(--accent-text)', marginBottom: 12 }}>{jobData.error}</div>}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-        {TABS.map(t => <button key={t} className={`kmc-btn${tab === t ? ' primary' : ''}`} onClick={() => setTab(t)}>{t}</button>)}
-      </div>
+      <TabBar tabs={TABS} value={tab} onChange={setTab} label="Job order sections" />
+      <TabStage tabKey={tab} index={TABS.findIndex(t => t.id === tab)}>
       {tab === 'Job orders' && <JobsTab catalog={catalog} jobData={jobData} />}
       {tab === 'Tracker' && <JobTracker catalog={catalog} jobData={jobData} />}
       {tab === 'Reports' && <JobReport catalog={catalog} />}
       {tab === 'Cut lists' && <CutListsTab jobData={jobData} />}
       {tab === 'Materials & machines' && <MaterialsTab catalog={catalog} jobData={jobData} />}
+      </TabStage>
     </div>
   );
 }

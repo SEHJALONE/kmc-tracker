@@ -13,6 +13,7 @@ import JobTracker from './JobTracker';
 import LegacyJobRuns from './LegacyJobRuns';
 import JobComments, { JobOrderAdmin } from './JobComments';
 import { CutListsTab, DeletedJobs } from './JobOrdersPage';
+import TabBar, { TabStage } from '../ui/TabBar';
 
 // Other Projects: work that is not a bus, on the Machine Shop, Paint Shop and
 // Parts Making lines.
@@ -26,7 +27,13 @@ import { CutListsTab, DeletedJobs } from './JobOrdersPage';
 //   Cut lists    one per project, for the Machine Shop
 //   Legacy       old jobs filled in after the fact
 
-const TABS = ['Job orders', 'Tracker', 'Projects', 'Cut lists', 'Legacy'];
+const TABS = [
+  { id: 'Job orders', label: 'Job orders', short: 'Orders', icon: 'orders' },
+  { id: 'Tracker', label: 'Tracker', icon: 'tracker' },
+  { id: 'Projects', label: 'Projects', icon: 'folder' },
+  { id: 'Cut lists', label: 'Cut lists', short: 'Cuts', icon: 'cut' },
+  { id: 'Legacy', label: 'Legacy', icon: 'history' },
+];
 const label = { display: 'block', fontSize: 10, fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 };
 const inp = { width: '100%', padding: '8px 10px', borderRadius: 10, border: '1px solid var(--input-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', fontFamily: 'inherit' };
 const th = { fontSize: 9, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--text-muted)', textAlign: 'left', padding: '6px 8px', whiteSpace: 'nowrap' };
@@ -254,7 +261,7 @@ function ProjectsTab({ jobData }) {
 export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog = false, currentUserName = '', onBack }) {
   const jobData = useJobData();
   const processes = useMemo(() => normalizeProjectProcesses(catalog?.projectProcesses), [catalog]);
-  const [tab, setTab] = useState(TABS[0]);
+  const [tab, setTab] = useState(TABS[0].id);
   const manage = jobData.manageLines || [];
   const msProjects = (jobData.otherProjects || []).filter(p => p.active !== false && (!p.lines?.length || p.lines.includes(MACHINE_SHOP_LINE)));
   return (
@@ -269,9 +276,8 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       )}
       {manage.length > 0 && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>You manage: {manage.join(', ')}.</div>}
       {jobData.error && <div style={{ fontSize: 13, color: 'var(--accent-text)', marginBottom: 12 }}>{jobData.error}</div>}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-        {TABS.map(t => <button key={t} className={`kmc-btn${tab === t ? ' primary' : ''}`} onClick={() => setTab(t)}>{t}</button>)}
-      </div>
+      <TabBar tabs={TABS} value={tab} onChange={setTab} label="Other project sections" />
+      <TabStage tabKey={tab} index={TABS.findIndex(t => t.id === tab)}>
       {tab === 'Job orders' && <JobsTab jobData={jobData} />}
       {tab === 'Tracker' && (
         <div style={{ display: 'grid', gap: 18, gridTemplateColumns: 'minmax(0, 1fr)' }}>
@@ -288,7 +294,8 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       {tab === 'Cut lists' && (msProjects.length
         ? <CutListsTab key={msProjects.length} jobData={jobData} choices={msProjects.map(p => ({ key: cutListKey(p.id), label: `${p.id} · ${p.name}` }))} canEdit={manage.includes(MACHINE_SHOP_LINE)} />
         : <div className="kmc-panel" style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>Add a project for the Machine Shop under Projects first.</div>)}
-      {tab === 'Legacy' && <LegacyJobRuns catalog={catalog} currentUserName={currentUserName} onExit={() => setTab(TABS[0])} />}
+      {tab === 'Legacy' && <LegacyJobRuns catalog={catalog} currentUserName={currentUserName} onExit={() => setTab(TABS[0].id)} />}
+      </TabStage>
     </div>
   );
 }

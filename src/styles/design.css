@@ -27,6 +27,9 @@
   --bg-card:     rgba(34, 39, 50, 0.94);
   --shadow-card: 0 14px 34px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.04);
   --header-bg:   rgba(17, 20, 27, 0.88);
+
+  /* Buttons: white in dark mode, black in light mode. */
+  --btn: #ffffff; --btn2: #dde3ec; --ink: #0b0e13; --bad: #b91c1c; --navbg: #10131a;
 }
 
 [data-theme="light"] {
@@ -48,6 +51,8 @@
   --bg-card:     #ffffff;
   --shadow-card: 0 10px 28px rgba(15,23,42,0.09), inset 0 1px 0 #ffffff;
   --header-bg:   rgba(255, 255, 255, 0.88);
+
+  --btn: #0b0e13; --btn2: #262d3a; --ink: #ffffff; --bad: #ff9d9d; --navbg: #e9edf3;
 }
 
 :root {
@@ -109,14 +114,15 @@ body { background: var(--page-overlay), var(--page-image) center / cover fixed, 
   display: flex; align-items: center; text-shadow: 0 1px 2px rgba(0,0,0,0.3); }
 
 /* ── Buttons ── */
-.kmc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--panel-bg); border: 1px solid var(--border-medium);
-  color: var(--text-secondary); border-radius: 999px; padding: 8px 16px; font-family: var(--font-label); font-size: 13px; font-weight: 600;
-  letter-spacing: 0; cursor: pointer; white-space: nowrap; transition: border-color .15s, color .15s, transform .15s; }
-.kmc-btn:hover { border-color: var(--accent-border); color: var(--text-heading); }
-.kmc-btn.primary { background: var(--g-red); border-color: transparent; color: #fff; box-shadow: 0 8px 20px rgba(220,38,38,0.32); }
-.kmc-btn.primary:hover { transform: translateY(-1px); color: #fff; }
-.kmc-btn.ok { background: var(--g-lime); border-color: transparent; color: #0b2a14; }
-.kmc-btn.ghost { background: transparent; }
+.kmc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--btn2); border: 1px solid transparent;
+  color: var(--ink); border-radius: 999px; padding: 8px 16px; font-family: var(--font-label); font-size: 13px; font-weight: 600;
+  letter-spacing: 0; cursor: pointer; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.18); transition: box-shadow .16s, transform .16s; }
+.kmc-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(0,0,0,.28); }
+.kmc-btn:active { transform: scale(.97); }
+.kmc-btn:focus-visible { outline: 3px solid var(--accent-border); outline-offset: 2px; }
+.kmc-btn.primary { background: var(--btn); color: var(--ink); font-weight: 800; box-shadow: 0 8px 22px rgba(0,0,0,.32); }
+.kmc-btn.ok { background: var(--g-lime); color: #0b2a14; }
+.kmc-btn.ghost { background: transparent; border-color: var(--border-medium); color: var(--text-secondary); box-shadow: none; }
 .kmc-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
 
 /* ── Big circular action (Start / End, Legacy, START). Size with --orb. ── */
@@ -178,8 +184,8 @@ body { background: var(--page-overlay), var(--page-image) center / cover fixed, 
 .kmc-input:focus { outline: none; border-color: var(--accent-border); }
 .kmc-input:disabled { opacity: .65; }
 .kmc-btn.sm { padding: 6px 12px; font-size: 12px; }
-.kmc-btn.on { border-color: var(--accent-border); color: var(--accent-text); background: var(--accent-alpha); }
-.kmc-btn.danger { color: var(--c-red); border-color: rgba(239,68,68,0.35); }
+.kmc-btn.on { background: var(--btn); color: var(--ink); box-shadow: 0 0 0 3px #ff9a0a; }
+.kmc-btn.danger { color: var(--bad); }
 .kmc-section-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; color: var(--text-heading); margin: 0 0 12px; letter-spacing: -0.01em; }
 .kmc-hint { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
 .kmc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -225,4 +231,13 @@ body { background: var(--page-overlay), var(--page-image) center / cover fixed, 
 
 @media (prefers-reduced-motion: reduce) {
   .kmc-orb, .kmc-orb > .face { animation: none !important; transition: none !important; }
+}
+
+/* Header controls and the drawings viewer follow the same black / white buttons. */
+.icon-btn { background: var(--btn2) !important; color: var(--ink) !important; border-color: transparent !important; border-radius: 999px !important; }
+
+/* The export buttons stay on one swipeable row on a phone. */
+@media (max-width: 760px) {
+  .export-bar { flex-wrap: nowrap !important; overflow-x: auto; padding: 8px 12px !important; scrollbar-width: none; }
+  .export-bar > * { flex: none; }
 }

@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { SEED_LINES, SEED_STATIONS } from '../data/stations';
 import { useMachineCostData, resolveRateAsOf } from '../hooks/useMachineCostData';
+import TabBar, { TabStage } from './ui/TabBar';
 
 const fm = "'Inter', system-ui, sans-serif";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -21,6 +22,12 @@ function buildStationOptions() {
   Object.values(byLine).forEach(arr => arr.sort((a, b) => (a.order || 0) - (b.order || 0)));
   return SEED_LINES.map(l => ({ line: l, stations: byLine[l.id] || [] })).filter(g => g.stations.length);
 }
+
+const COST_TABS = [
+  { id: 'machines', label: 'Machines', icon: 'machines' },
+  { id: 'rates', label: 'Rates', icon: 'money' },
+  { id: 'report', label: 'Report', icon: 'report' },
+];
 
 export default function CostEstimation({ theme = 'dark', onBack }) {
   const isDark = theme === 'dark';
@@ -52,9 +59,7 @@ export default function CostEstimation({ theme = 'dark', onBack }) {
       }}>
         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(7,9,15,0.82) 0%, rgba(7,9,15,0.35) 60%, transparent 100%)' }} />
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', padding: '0 24px', gap: 14 }}>
-          <button onClick={onBack} style={{ background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(6px)', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', borderRadius: 6, padding: '7px 14px', fontSize: 11, cursor: 'pointer', fontFamily: fm, letterSpacing: '0.08em', textTransform: 'uppercase', flexShrink: 0 }}>
-            ← Back
-          </button>
+          <button onClick={onBack} className="kmc-btn">← Back</button>
           <div>
             <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '0', color: '#fff' }}>Cost Estimation</div>
             <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.5)', letterSpacing: '0.08em', marginTop: 2 }}>Machine registry · rate history · cost report - Cost Estimations Engineer</div>
@@ -72,22 +77,16 @@ export default function CostEstimation({ theme = 'dark', onBack }) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 4, marginBottom: 20, maxWidth: 1100, borderBottom: `1px solid ${border}` }}>
-        {[['machines', 'Machines'], ['rates', 'Rates'], ['report', 'Report']].map(([t, label]) => (
-          <button key={t} onClick={() => setTab(t)} style={{
-            padding: '8px 18px', background: 'none', border: 'none',
-            borderBottom: tab === t ? `2px solid ${R}` : '2px solid transparent',
-            color: tab === t ? text : dim, cursor: 'pointer',
-            fontSize: 12, fontWeight: tab === t ? 700 : 400,
-            fontFamily: fm, letterSpacing: '0.04em', marginBottom: -1,
-          }}>{label}</button>
-        ))}
+      <div style={{ maxWidth: 1100 }}>
+        <TabBar tabs={COST_TABS} value={tab} onChange={setTab} label="Cost estimation sections" />
       </div>
 
       <div style={{ maxWidth: 1100 }}>
+        <TabStage tabKey={tab} index={COST_TABS.findIndex(t => t.id === tab)}>
         {tab === 'machines' && <MachinesTab C={C} data={data} stationGroups={stationGroups} username={username} />}
         {tab === 'rates' && <RatesTab C={C} data={data} username={username} />}
         {tab === 'report' && <ReportTab C={C} data={data} />}
+        </TabStage>
       </div>
     </div>
   );

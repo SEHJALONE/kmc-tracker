@@ -3,6 +3,7 @@ import { sendViaAppsScript } from '../data/mailer';
 import { LINES, sameStationCode, stationLineOf, lookupStation } from '../data/stations';
 import { TaskRunning, TASK_RUNNER_CSS, fmtClock, fmtTime, useNow } from './TaskRunner';
 import StationReports from './StationReports';
+import TabBar, { TabStage } from './ui/TabBar';
 
 // Supervisors, managers, directors and admins: who is working where, right now.
 // Every open Start/End task in the shops you look after, line by line, each
@@ -53,6 +54,11 @@ function BusBadge({ task, now, onOpen }) {
     </button>
   );
 }
+
+const SHOP_TABS = [
+  { id: 'live', label: 'Live tasks', short: 'Live', icon: 'live' },
+  { id: 'reports', label: 'Station reports', short: 'Reports', icon: 'report' },
+];
 
 export default function ShopFloor({ role, assignedStations, assignedLines, onBack }) {
   const [tasks, setTasks] = useState([]);
@@ -125,11 +131,9 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
       <button className="kmc-btn" onClick={onBack} style={{ marginBottom: 16 }}>← Home</button>
       <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Supervision</div>
       <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24, letterSpacing: '-0.01em', margin: '2px 0 6px', color: 'var(--text-heading)' }}>Shop floor</h1>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0 16px' }}>
-        <button className={`kmc-btn${tab === 'live' ? ' primary' : ''}`} onClick={() => setTab('live')}>Live tasks</button>
-        <button className={`kmc-btn${tab === 'reports' ? ' primary' : ''}`} onClick={() => setTab('reports')}>Station reports</button>
-        {scope && <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', marginLeft: 6 }}><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Show every shop</label>}
-      </div>
+      <TabBar tabs={SHOP_TABS} value={tab} onChange={setTab} label="Shop floor sections" />
+      {scope && <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 12px' }}><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Show every shop</label>}
+      <TabStage tabKey={tab} index={SHOP_TABS.findIndex(t => t.id === tab)}>
       {tab === 'reports' && <StationReports keep={keep} />}
       {tab === 'live' && <>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16, fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -186,6 +190,7 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
         </div>
       )}
       </>}
+      </TabStage>
     </div>
   );
 }

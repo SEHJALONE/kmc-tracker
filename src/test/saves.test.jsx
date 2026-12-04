@@ -67,7 +67,7 @@ describe('forms keep what was typed', () => {
   it('a refused rate shows why and stays in its box', async () => {
     answers = [refused('not-allowed')];
     render(<CostEstimation onBack={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Rates' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Rates' }));
     const form = screen.getByText(/Staff Hourly Rate/).parentElement;
     const box = form.querySelector('input[type="number"]');
     fireEvent.change(box, { target: { value: '1500' } });

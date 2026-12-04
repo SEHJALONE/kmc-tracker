@@ -4,6 +4,7 @@ import { StatTile } from './ui/Charts';
 import { SEED_LINES, SEED_STATIONS } from '../data/stations';
 import { useAccessRequests } from '../hooks/useAccessRequests';
 import { useDynamicUsers } from '../hooks/useDynamicUsers';
+import TabBar from './ui/TabBar';
 
 const ROLE_OPTIONS = [
   { value: 'user',       label: 'General User',  desc: 'Assigned to one or more stations - travel card prefilled & locked' },
@@ -245,7 +246,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(10,13,20,0.92) 0%, rgba(10,13,20,0.72) 58%, rgba(10,13,20,0.5) 100%)' }} />
         {onToggleTheme && <div style={{ position: 'absolute', top: 12, right: 14, zIndex: 2 }}><ThemeSwitch theme={theme} onToggle={onToggleTheme} /></div>}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', padding: '0 24px', gap: 14 }}>
-          <button onClick={onBack} className="kmc-btn" style={{ background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.25)', color: '#fff', backdropFilter: 'blur(6px)' }}>← Back</button>
+          <button onClick={onBack} className="kmc-btn">← Back</button>
           <div>
             <div className="kmc-title" style={{ color: '#fff', fontSize: 34, textShadow: '0 2px 10px rgba(0,0,0,0.4)' }}>Access Requests</div>
             <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.78)', letterSpacing: '0.02em', marginTop: 4 }}>Review and grant system access - assign roles, lines, and stations</div>
@@ -275,17 +276,10 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
       )}
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 20, maxWidth: '100%', borderBottom: `1px solid ${border}`, paddingBottom: 0 }}>
-        {[['pending', `Pending (${pending.length})`], ['processed', `Processed (${processed.length})`]].map(([t, label]) => (
-          <button key={t} onClick={() => { setTab(t); setSelected(null); }} style={{
-            padding: '8px 18px', background: 'none', border: 'none',
-            borderBottom: tab === t ? `2px solid ${R}` : '2px solid transparent',
-            color: tab === t ? text : dim, cursor: 'pointer',
-            fontSize: 13, fontWeight: tab === t ? 700 : 400,
-            fontFamily: fm, letterSpacing: '0.04em', transition: 'all 0.15s', marginBottom: -1,
-          }}>{label}</button>
-        ))}
-      </div>
+      <TabBar label="Request lists" value={tab} onChange={t => { setTab(t); setSelected(null); }} tabs={[
+        { id: 'pending', label: 'Pending', icon: 'clock', badge: pending.length },
+        { id: 'processed', label: 'Processed', icon: 'check', badge: processed.length },
+      ]} />
 
       {/* Empty state */}
       {!selected && displayed.length === 0 && (
