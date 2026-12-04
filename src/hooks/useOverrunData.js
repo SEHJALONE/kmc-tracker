@@ -1,12 +1,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { fetchTracker } from '../data/trackerSheet';
 
 // ─── URL ──────────────────────────────────────────────────────────────────────
 // The "overruns" tab of the NI Travel Tool Data spreadsheet, read as CSV via the
 // gviz endpoint by tab name — the same approach as useSheetData. No "Publish to
 // web" step is needed; the sheet just has to be shared as
 // "Anyone with the link can view".
-export const OVERRUN_URL =
-  'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&headers=1&sheet=overruns';
 
 const REFRESH_INTERVAL = 5 * 60 * 1000; // 5 minutes
 
@@ -179,7 +178,7 @@ export function useDowntimeData() {
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch(OVERRUN_URL + '&t=' + Date.now());
+      const res = await fetchTracker('overruns');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       setRows(parseOverrunCSV(text));

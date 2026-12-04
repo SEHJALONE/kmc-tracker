@@ -9,6 +9,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // The server functions only exist on Vercel; local development uses the live ones.
+    proxy: { '/api': { target: 'https://kmc-tracker.vercel.app', changeOrigin: true } },
   },
   build: {
     rollupOptions: {

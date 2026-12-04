@@ -21,6 +21,22 @@ function decode(token) {
 export function setSession(token, remember) {
   clearSession();
   try { (remember ? localStorage : sessionStorage).setItem(KEY, token); } catch { /* storage blocked */ }
+  signInListeners.forEach(fn => fn());
+}
+
+// Screens that loaded nothing before sign-in, or that show a sign-in notice,
+// listen here. Both return the way to stop listening.
+const signInListeners = new Set();
+const expiryListeners = new Set();
+const listen = (set, fn) => { set.add(fn); return () => set.delete(fn); };
+export const onSignIn = fn => listen(signInListeners, fn);
+// A session that ran out, as opposed to someone signing out.
+export const onExpired = fn => listen(expiryListeners, fn);
+
+// The role named in the current session (the server checks it on each request).
+export function sessionRole() {
+  const token = getSession();
+  return (token && decode(token)?.r) || '';
 }
 
 export function clearSession() {
@@ -33,7 +49,11 @@ export function getSession() {
   try { token = sessionStorage.getItem(KEY) || localStorage.getItem(KEY); } catch { return null; }
   if (!token) return null;
   const p = decode(token);
-  if (!p || p.e < Date.now()) { clearSession(); return null; }
+  if (!p || p.e < Date.now()) {
+    clearSession();
+    if (p) expiryListeners.forEach(fn => fn());
+    return null;
+  }
   return token;
 }
 

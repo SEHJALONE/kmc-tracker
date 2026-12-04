@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  CATALOG_READ_URL,
   CATALOG_WRITE_URL,
   EMPTY_CATALOG,
   normalizeCatalog,
 } from '../data/catalogConfig';
-import { sessionParam } from '../data/session';
+import { sessionParam, getSession, onSignIn } from '../data/session';
+import { fetchTracker, noteSave } from '../data/trackerSheet';
 import { applyCatalog } from '../data/stations';
 
 const REFRESH_INTERVAL = 120000; // 2 min — catalog changes rarely
@@ -60,7 +60,7 @@ export function extractCatalog(csvText) {
 // The catalog as it is on the server right now (no caching). Null on failure.
 export async function readLiveCatalog() {
   try {
-    const res = await fetch(CATALOG_READ_URL + '&t=' + Date.now());
+    const res = await fetchTracker('Catalog', { fresh: true });
     if (!res.ok) return null;
     return extractCatalog(await res.text());
   } catch { return null; }
@@ -89,8 +89,9 @@ export function useCatalog() {
   // routine refreshes wait a minute after a save; `force` reads regardless.
   const fetchCatalog = useCallback(async (force = false) => {
     if (force !== true && Date.now() - lastSave.current < 60000) return;
+    if (!getSession()) return;   // nothing to read until someone signs in
     try {
-      const res = await fetch(CATALOG_READ_URL + '&t=' + Date.now());
+      const res = await fetchTracker('Catalog', { fresh: force === true });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const raw = extractCatalog(await res.text());
       apply(raw); // raw may be null → normalizes to empty seed
@@ -107,8 +108,9 @@ export function useCatalog() {
   useEffect(() => {
     mounted.current = true;
     fetchCatalog();
+    const stop = onSignIn(() => fetchCatalog(true));
     const id = setInterval(() => { if (document.visibilityState === 'visible') fetchCatalog(); }, REFRESH_INTERVAL);
-    return () => { mounted.current = false; clearInterval(id); };
+    return () => { mounted.current = false; stop(); clearInterval(id); };
   }, [fetchCatalog]);
 
   // Persist a new catalog. Optimistically applies locally, then writes through

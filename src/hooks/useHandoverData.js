@@ -1,8 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { fetchTracker } from '../data/trackerSheet';
 
-const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-export const HANDOVER_URL =
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=handovers`;
 
 export const SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
@@ -98,7 +96,7 @@ export function useHandoverData() {
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch(HANDOVER_URL + '&t=' + Date.now());
+      const res = await fetchTracker('handovers');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setHandovers(parseHandoverCSV(await res.text()));
       setLastFetched(new Date());

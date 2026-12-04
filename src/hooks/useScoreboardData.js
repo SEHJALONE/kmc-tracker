@@ -1,3 +1,4 @@
+import { fetchTracker } from '../data/trackerSheet';
 import { useState, useEffect, useCallback } from 'react';
 import { STATIONS } from '../data/stations.js';
 import {
@@ -32,9 +33,6 @@ const TAB_URL = (tab) =>
 // Cross-sheet read: Travel Card headcount (operators/submissions tabs) feeds
 // Labour Cost — a person only "costs" once they've actually clocked a station
 // on the Travel Card, on the real production sheet, not this one.
-const TRAVEL_SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-const TRAVEL_TAB_URL = (tab) =>
-  `https://docs.google.com/spreadsheets/d/${TRAVEL_SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
 // External "Production Downtime Log" — a separate, view-only Google Sheet
 // (2026-09-13) that has replaced the master workbook's own "Downtime" tab as
 // the source of breakdown events. We don't own this sheet (can't edit it, no
@@ -940,6 +938,19 @@ async function fetchTabSoft(urlFn, tab) {
   }
 }
 
+// The Travel Card's own sheet, read through the signed-in helper. Soft-fails
+// like fetchTabSoft: a missing tab degrades to "no data".
+async function fetchTravelTab(tab) {
+  try {
+    const res = await fetchTracker(tab);
+    const text = await res.text();
+    if (!res.ok || text.trimStart().startsWith('<')) return [];
+    return parseGrid(text);
+  } catch {
+    return [];
+  }
+}
+
 // Same soft-fail contract as fetchTabSoft: this is a sheet we don't own, so a
 // sharing-permission change or a rename shouldn't take the whole board down —
 // it degrades to "no downtime data" instead.
@@ -1211,12 +1222,12 @@ export function useScoreboardData() {
         // Machine Cost Database — lives on the main sheet (Cost Estimation
         // module writes here via Apps Script), soft-fetched since it may not
         // exist yet on a given deployment.
-        fetchTabSoft(TRAVEL_TAB_URL, 'machines'),
-        fetchTabSoft(TRAVEL_TAB_URL, 'machine_rates'),
-        fetchTabSoft(TRAVEL_TAB_URL, 'staff_rates'),
-        fetchTabSoft(TRAVEL_TAB_URL, 'energy_rates'),
-        fetchTabSoft(TRAVEL_TAB_URL, 'operators'),
-        fetchTabSoft(TRAVEL_TAB_URL, 'submissions'),
+        fetchTravelTab('machines'),
+        fetchTravelTab('machine_rates'),
+        fetchTravelTab('staff_rates'),
+        fetchTravelTab('energy_rates'),
+        fetchTravelTab('operators'),
+        fetchTravelTab('submissions'),
         // Breakdown events — the external Production Downtime Log sheet, not
         // this workbook's own (stale) Downtime tab. Soft-fetched: it's a
         // sheet we don't own, so a permission or layout change there

@@ -1,8 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { fetchTracker } from '../data/trackerSheet';
 
-const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-const TAB_URL = (tab) =>
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
 
 export const SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
@@ -83,10 +81,10 @@ export function useMachineCostData() {
   const fetchData = useCallback(async () => {
     try {
       const [mRes, mrRes, srRes, erRes] = await Promise.all([
-        fetch(TAB_URL('machines') + '&t=' + Date.now()),
-        fetch(TAB_URL('machine_rates') + '&t=' + Date.now()),
-        fetch(TAB_URL('staff_rates') + '&t=' + Date.now()),
-        fetch(TAB_URL('energy_rates') + '&t=' + Date.now()),
+        fetchTracker('machines'),
+        fetchTracker('machine_rates'),
+        fetchTracker('staff_rates'),
+        fetchTracker('energy_rates'),
       ]);
       const [mText, mrText, srText, erText] = await Promise.all([
         mRes.text(), mrRes.text(), srRes.text(), erRes.text(),

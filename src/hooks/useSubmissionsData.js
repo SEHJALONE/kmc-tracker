@@ -1,7 +1,8 @@
 import { recomputeActual } from '../utils/workTime';
 import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback } from 'react';
-import { sessionParam } from '../data/session';
+import { sessionParam, getSession, onSignIn } from '../data/session';
+import { fetchTracker, noteSave } from '../data/trackerSheet';
 import { signatureErrorText } from '../data/signature';
 
 // What the server's answers to a card edit mean, in words.
@@ -23,6 +24,7 @@ async function postCardEdit(fields) {
     let json = null;
     try { json = await res.json(); } catch { /* unreadable reply */ }
     if (!json) return { ok: false, error: 'The server did not answer. Check the connection and try again.' };
+    if (json.status === 'ok') noteSave();
     if (json.status !== 'ok') {
       if (PIN_ERRORS.includes(json.message)) return { ok: false, pinProblem: true, error: signatureErrorText(json.message) };
       return { ok: false, error: EDIT_ERRORS[json.message] || json.message || 'unknown error' };
@@ -40,17 +42,8 @@ async function postCardEdit(fields) {
 // submissions (for the edit-before-approval flow) can be found reliably by
 // `submittedBy` instead of only existing in the browser that created them.
 
-const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-const TAB_URL = (tab) =>
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
-
 export const SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
-
-// The card list is read from the literal CSV export: gviz guesses a type for
-// each column and returns blanks for text in one it takes to be numbers (most
-// HSE entries). gid = the "submissions" tab.
-const SUBMISSIONS_EXPORT_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=781152338`;
 
 const REFRESH_INTERVAL = 60 * 1000; // 1 minute — reviewers/applicants want this fairly fresh
 
@@ -101,21 +94,9 @@ function col(headers, row, ...names) {
 }
 
 async function fetchTab(tab) {
-  const res = await fetch(TAB_URL(tab) + '&t=' + Date.now());
+  const res = await fetchTracker(tab);
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${tab}`);
   return parseCSV(await res.text());
-}
-
-async function fetchCardList() {
-  try {
-    const res = await fetch(SUBMISSIONS_EXPORT_URL + '&t=' + Date.now());
-    const text = res.ok ? await res.text() : '';
-    const csv = parseCSV(text);
-    if (csv.headers.includes('record_id')) return csv;
-  } catch (e) {
-    console.warn('KMC useSubmissionsData: export unavailable.', e.message);
-  }
-  return fetchTab('submissions');
 }
 
 // Downtime detail per record_id from the "overrun_causes" (one row per cause)
@@ -162,7 +143,7 @@ async function fetchDowntimeById() {
 // operators (and, with { withDowntime: true }, downtime causes) attached.
 export async function fetchSubmissions({ withDowntime = false } = {}) {
   const [subCsv, actCsv, resCsv, opCsv, downtimeById] = await Promise.all([
-    fetchCardList(), fetchTab('activities'), fetchTab('resources'), fetchTab('operators'),
+    fetchTab('submissions'), fetchTab('activities'), fetchTab('resources'), fetchTab('operators'),
     withDowntime ? fetchDowntimeById() : Promise.resolve({}),
   ]);
 
@@ -265,6 +246,7 @@ export function useSubmissionsData() {
   const [lastFetched, setLastFetched] = useState(null);
 
   const fetchData = useCallback(async () => {
+    if (!getSession()) return;   // nothing to read until someone signs in
     try {
       const parsed = await fetchSubmissions();
       setSubmissions(parsed);
@@ -280,8 +262,9 @@ export function useSubmissionsData() {
 
   useEffect(() => {
     fetchData();
+    const stop = onSignIn(fetchData);
     const id = setInterval(() => { if (document.visibilityState === 'visible') fetchData(); }, REFRESH_INTERVAL);
-    return () => clearInterval(id);
+    return () => { stop(); clearInterval(id); };
   }, [fetchData]);
 
   // Supervisor review decision - approve/deny/etc. Only patches review fields.

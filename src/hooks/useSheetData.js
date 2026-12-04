@@ -2,12 +2,13 @@ import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { lookupStation, canonicalStationCode } from '../data/stations';
 import { fetchSubmissions } from './useSubmissionsData';
+import { fetchTracker } from '../data/trackerSheet';
+import { getSession, onSignIn } from '../data/session';
 
 // NI Travel Tool Data → "Travel Card Data" tab.
 // The gviz endpoint reads by spreadsheet ID + tab name directly, so no
 // "Publish to web" step is needed — the sheet just has to be shared as
 // "Anyone with the link can view".
-const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&headers=1&sheet=Travel%20Card%20Data';
 const REFRESH_INTERVAL = 60000;
 
 export function parseCSV(text) {
@@ -180,10 +181,11 @@ export function useSheetData() {
   const [endDate,   setEndDate]   = useState(null);
 
   const fetchData = useCallback(async () => {
+    if (!getSession()) return;   // nothing to read until someone signs in
     try {
       const [subs, legacy] = await Promise.allSettled([
         fetchSubmissions(),
-        fetch(SHEET_URL + '&t=' + Date.now()).then(res => {
+        fetchTracker('Travel Card Data').then(res => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return res.text();
         }),
@@ -207,8 +209,9 @@ export function useSheetData() {
 
   useEffect(() => {
     fetchData();
+    const stop = onSignIn(fetchData);
     const interval = setInterval(() => { if (document.visibilityState === 'visible') fetchData(); }, REFRESH_INTERVAL);
-    return () => clearInterval(interval);
+    return () => { stop(); clearInterval(interval); };
   }, [fetchData]);
 
   // Derived: allRows filtered to the active date window.

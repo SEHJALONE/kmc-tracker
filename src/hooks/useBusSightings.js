@@ -1,5 +1,6 @@
 import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback } from 'react';
+import { fetchTracker } from '../data/trackerSheet';
 
 // Daily Activities Log — a supervisor's own, independently-entered record of
 // "bus X was at station Y on day Z, roughly at time T", read live from the
@@ -7,11 +8,6 @@ import { useState, useEffect, useCallback } from 'react';
 // (which read Travel Card's own submissions) so it can serve as an honest
 // cross-check on Travel Card entries rather than just echoing them back.
 
-const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-const SIGHTINGS_URL =
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=bus_sightings`;
-const PROJECTS_URL =
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=projects`;
 
 export const SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
@@ -51,9 +47,10 @@ export function useBusSightings() {
   const fetchData = useCallback(async () => {
     try {
       const [sRes, pRes] = await Promise.all([
-        fetch(SIGHTINGS_URL + '&t=' + Date.now()),
-        fetch(PROJECTS_URL + '&t=' + Date.now()),
+        fetchTracker('bus_sightings'),
+        fetchTracker('projects'),
       ]);
+      if (!sRes.ok || !pRes.ok) throw new Error(`HTTP ${sRes.ok ? pRes.status : sRes.status}`);
       const [sText, pText] = await Promise.all([sRes.text(), pRes.text()]);
 
       const { headers: sh, rows: srows } = parseCSV(sText);

@@ -1,9 +1,7 @@
 import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { fetchTracker } from '../data/trackerSheet';
 
-const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-export const NCR_URL =
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=ncrs`;
 
 export const SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
@@ -109,7 +107,7 @@ export function useNCRData() {
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch(NCR_URL + '&t=' + Date.now());
+      const res = await fetchTracker('ncrs');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setNcrs(parseNCRCSV(await res.text()));
       setLastFetched(new Date());

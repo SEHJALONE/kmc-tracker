@@ -3,7 +3,7 @@
 // system admin can add, rename or remove them in Catalog Admin → Departments;
 // until one has been saved there, DEFAULT_DEPARTMENTS is used.
 import { useEffect, useState } from 'react';
-import { CATALOG_READ_URL } from './catalogConfig';
+import { fetchPublic } from './trackerSheet';
 import { extractCatalog } from '../hooks/useCatalog';
 
 export const DEFAULT_DEPARTMENTS = [
@@ -50,6 +50,18 @@ export function normalizeDepartments(list) {
 
 export const departmentsFrom = catalog => normalizeDepartments(catalog?.departments);
 
+// The one part of the catalog that needs no sign-in. While the sheet is still
+// shared by link, a server that cannot answer is covered by the public read.
+async function readDepartments() {
+  try {
+    const res = await fetch('/api/sheet?tab=departments', { cache: 'no-store' });
+    if (res.ok) return departmentsFrom(await res.json());
+  } catch { /* try the public read */ }
+  const res = await fetchPublic('Catalog');
+  if (!res.ok) throw new Error(String(res.status));
+  return departmentsFrom(extractCatalog(await res.text()));
+}
+
 // The current list for pages that don't load the whole catalog (the sign-in
 // screen's Request Access form, User Management). Starts with the defaults
 // and switches to the saved list once it has loaded.
@@ -58,9 +70,8 @@ export function useDepartments() {
   const [list, setList] = useState(cache || DEFAULT_DEPARTMENTS);
   useEffect(() => {
     let live = true;
-    fetch(CATALOG_READ_URL + '&t=' + Date.now())
-      .then(r => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then(text => { cache = departmentsFrom(extractCatalog(text)); if (live) setList(cache); })
+    readDepartments()
+      .then(found => { cache = found; if (live) setList(cache); })
       .catch(() => { /* keep the defaults */ });
     return () => { live = false; };
   }, []);

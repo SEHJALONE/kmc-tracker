@@ -5,15 +5,8 @@
 // through the existing Apps Script web app (admin session required — see
 // APPS_SCRIPT_CATALOG.md).
 //
-// Read  : public gviz CSV (no auth — sheet shared as "anyone with link can view")
+// Read  : through data/trackerSheet.js (signed-in)
 // Write : POST to the Apps Script with { action:'saveCatalog', session, payload }
-
-const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-
-// gviz CSV endpoint for the Catalog tab. The tab holds one row: key | value,
-// where key === 'catalog' and value is the JSON document.
-export const CATALOG_READ_URL =
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=Catalog`;
 
 // Apps Script web-app endpoint (same one the Travel Card submits to).
 export const CATALOG_WRITE_URL =

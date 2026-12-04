@@ -34,6 +34,8 @@ test.describe('Catalog Admin — edit and persist', () => {
   test.beforeEach(async ({ page }) => {
     // Mock the catalog READ (gviz) — return a minimal empty CSV so useCatalog
     // settles immediately without depending on Google connectivity.
+    // The signed-in read is unavailable here, so the site uses the public one.
+    await page.route('**/api/sheet**', route => route.fulfill({ status: 503, body: '' }));
     await page.route(CATALOG_READ_URL, route =>
       route.fulfill({ status: 200, contentType: 'text/csv', body: 'key,value\n' })
     );
