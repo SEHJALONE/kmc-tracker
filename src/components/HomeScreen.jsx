@@ -29,7 +29,7 @@ export default function HomeScreen({
   onSelectTravelCard, onSelectTracker, onSelectHandover, onSelectScoreboard, onSelectPendingReviews,
   onSelectAccessRequests, onSelectUserManagement, onSelectDailyFleetLog, onSelectCostEstimation,
   onSelectMySubmissions, onSelectTypeApprovals = null, onSelectJobOrders = null, onSelectShopFloor = null,
-  onSelectOtherProjects = null, onSelectMyJobs = null, onSelectDrawings = null,
+  onSelectOtherProjects = null, onSelectMyJobs = null, onSelectDrawings = null, onSelectMaintenance = null,
   onSelectSettings = null, userName = '', username = '', userPhoto = '', onLogout, theme, toggleTheme,
   role, canAccessTracker = true, hasCeeAccess = false, counts = {},
 }) {
@@ -48,6 +48,7 @@ export default function HomeScreen({
     (isSupervisor || isSystemAdmin) && onSelectPendingReviews && { name: 'Card Activity', what: 'Submissions, reviews and approvals', onClick: onSelectPendingReviews, img: [BUS(3), BUS(1)], tint: '#92400e',
       count: toReview ? `${toReview} to review` : null },
     (isSupervisor || isSystemAdmin) && onSelectDailyFleetLog && { name: 'Daily Fleet Log', what: 'Log where each bus is', onClick: onSelectDailyFleetLog, img: [BUS(3), BUS(1)], tint: '#10b981' },
+    onSelectMaintenance && { name: 'Maintenance', what: 'Report a machine problem, follow the repair', onClick: onSelectMaintenance, img: [BUS(2), BUS(1)], tint: '#0f766e' },
     onSelectShopFloor && { name: 'Shop Floor', what: 'Running clocks and station reports', onClick: onSelectShopFloor, img: [BUS(1), BUS(2)], tint: '#16a34a' },
     onSelectDrawings && { name: 'Station Drawings', what: 'Upload and assign to stations', onClick: onSelectDrawings, img: [BUS(2), BUS(3)], tint: '#0369a1' },
     onSelectMyJobs && { name: 'My Job Orders', what: 'Pending jobs on your line', onClick: onSelectMyJobs, img: '/Job order bg.webp', tint: '#0e7490' },

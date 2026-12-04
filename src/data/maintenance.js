@@ -1,0 +1,284 @@
+// Maintenance rules and figures: who sees what, work order numbers, planned time,
+// the KPIs and the machine list. No screens here; see components/maintenance.
+// The server enforces the same permissions (tools/mail-relay/Maintenance.gs).
+import { parseCsv } from '../utils/csv';
+
+export const WORKSHOPS = ['Machine Shop', 'Parts Making & Welding Line', 'Chassis Line and Warehouse', 'Paint Shop', 'Trim Shop', 'QIT'];
+const WORKSHOP_CODE = { 'Machine Shop': 'MS', 'Parts Making & Welding Line': 'PW', 'Chassis Line and Warehouse': 'CW', 'Paint Shop': 'PS', 'Trim Shop': 'TS', QIT: 'QT' };
+
+export const URGENCIES = [
+  { id: 'critical', label: 'Critical', note: 'Production halted', colour: '#dc2626' },
+  { id: 'high', label: 'High', note: 'Risk of breakdown', colour: '#ea580c' },
+  { id: 'medium', label: 'Medium', note: 'Scheduled repair', colour: '#d97706' },
+  { id: 'low', label: 'Low', note: 'Minor issue', colour: '#1c78a6' },
+];
+export const urgencyOf = id => URGENCIES.find(u => u.id === id) || URGENCIES[2];
+
+export const PROBLEMS = ['Not starting', 'Abnormal noise', 'Leak', 'Overheating', 'Electrical fault', 'Damaged part', 'Poor output quality', 'Routine service due'];
+export const ISSUE_TYPES = ['Mechanical', 'Electrical', 'Pneumatic', 'Hydraulic', 'Control or software', 'Civil or facility', 'Service', 'Other'];
+export const WORK_TYPES = [
+  { id: 'breakdown', label: 'Breakdown' },
+  { id: 'scheduled', label: 'Scheduled repair' },
+  { id: 'preventive', label: 'Preventive maintenance' },
+];
+
+export const STATUS = {
+  sent: { label: 'Waiting for approval', step: 1 },
+  received: { label: 'With maintenance', step: 2 },
+  ordered: { label: 'Work order issued', step: 3 },
+  repairing: { label: 'Being repaired', step: 4 },
+  completed: { label: 'Completed, awaiting sign-off', step: 5 },
+  closed: { label: 'Approved and closed', step: 6 },
+  returned: { label: 'Returned with a comment', step: 0 },
+  cancelled: { label: 'Cancelled', step: 0 },
+};
+export const PROGRESS_STEPS = ['Sent', 'With maintenance', 'Work order', 'Repairing', 'Completed', 'Closed'];
+export const progressOf = job => STATUS[job?.status]?.step || 0;
+
+const ALL_TABS = ['request', 'orders', 'execute', 'equipment', 'dashboard'];
+export const isMaintSupervisor = (role, roles = []) => role === 'director' || role === 'systemadmin' || role === 'maintsup' || roles.includes('maintsup');
+export const isTechnician = (role, roles = []) => role === 'mainttech' || roles.includes('mainttech');
+export function tabsFor(role, roles = []) {
+  if (isMaintSupervisor(role, roles)) return ALL_TABS;
+  if (isTechnician(role, roles)) return ['request', 'execute'];
+  return ['request'];
+}
+
+// ---- time: the plant runs on Kampala time (UTC+3, no daylight saving) ------
+const OFFSET = 3 * 3600000;
+const DAY = 86400000;
+const local = ms => new Date(ms + OFFSET);
+const fromLocal = (y, m, d = 1, h = 0) => Date.UTC(y, m, d, h) - OFFSET;
+const dayStart = ms => { const d = local(ms); return fromLocal(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+export const dateEnd = isoDate => { const [y, m, d] = String(isoDate).split('-').map(Number); return fromLocal(y, m - 1, d + 1); };
+
+export function nextWorkOrderId(existing, now = Date.now()) {
+  const d = local(now);
+  const prefix = String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCFullYear() % 100).padStart(2, '0');
+  const last = existing.reduce((n, id) => (String(id).startsWith(prefix) ? Math.max(n, Number(String(id).slice(4)) || 0) : n), 0);
+  return prefix + String(last + 1).padStart(3, '0');
+}
+
+export const DEFAULT_SETTINGS = { hoursPerDay: 8, startHour: 8, workDays: [1, 2, 3, 4, 5], budgetMonthly: null, targets: {} };
+
+// Minutes between two moments that fall inside planned operating hours.
+export function plannedMinutes(from, to, settings = DEFAULT_SETTINGS) {
+  const { hoursPerDay, startHour, workDays } = { ...DEFAULT_SETTINGS, ...settings };
+  let total = 0;
+  for (let day = dayStart(from); day < to; day += DAY) {
+    if (!workDays.includes(local(day).getUTCDay())) continue;
+    const open = day + startHour * 3600000;
+    total += Math.max(0, Math.min(to, open + hoursPerDay * 3600000) - Math.max(from, open));
+  }
+  return total / 60000;
+}
+
+// ---- periods: quarters and years run July to June -------------------------
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export function periodFor(type, anchor = Date.now()) {
+  const d = local(anchor);
+  const y = d.getUTCFullYear(), m = d.getUTCMonth();
+  const fy = m >= 6 ? y : y - 1;
+  const fyName = `FY${fy}/${String((fy + 1) % 100).padStart(2, '0')}`;
+  if (type === 'year') return { type, start: fromLocal(fy, 6), end: fromLocal(fy + 1, 6), months: 12, label: fyName };
+  if (type === 'quarter') {
+    const q = Math.floor(((m + 6) % 12) / 3);
+    return { type, start: fromLocal(fy, 6 + q * 3), end: fromLocal(fy, 9 + q * 3), months: 3, label: `Q${q + 1} ${fyName}` };
+  }
+  return { type: 'month', start: fromLocal(y, m), end: fromLocal(y, m + 1), months: 1, label: `${MONTHS[m]} ${y}` };
+}
+export function shiftPeriod(period, by) {
+  const d = local(period.start);
+  return periodFor(period.type, fromLocal(d.getUTCFullYear(), d.getUTCMonth() + by * period.months, 2));
+}
+
+// ---- figures --------------------------------------------------------------
+const within = (t, p) => !!t && t >= p.start && t < p.end;
+const live = jobs => jobs.filter(j => j.status !== 'cancelled' && j.status !== 'returned');
+const sum = list => list.reduce((a, b) => a + b, 0);
+const mean = list => (list.length ? sum(list) / list.length : null);
+const share = (part, whole) => (whole ? (part / whole) * 100 : null);
+const hours = ms => ms / 3600000;
+const round = n => (n == null ? null : Math.round(n * 100) / 100);
+
+export const spareTotal = spares => sum((spares || []).map(s => (Number(s.qty) || 0) * (Number(s.price) || 0)));
+
+const isBreakdown = j => (j.workType ? j.workType === 'breakdown' : !!j.machineStopped);
+
+function scoped(jobs, { workshop, machineId }) {
+  return live(jobs).filter(j => (!workshop || j.workshop === workshop) && (!machineId || j.machineId === machineId));
+}
+function downtimeHours(job, period, settings, now) {
+  if (!job.machineStopped) return 0;
+  const from = Math.max(job.requestedAt, period.start);
+  const to = Math.min(job.completedAt || now, period.end, now);
+  return to > from ? plannedMinutes(from, to, settings) / 60 : 0;
+}
+
+export function computeKpis({ jobs, machines, period, settings = DEFAULT_SETTINGS, now = Date.now(), workshop = '', machineId = '' }) {
+  const list = scoped(jobs, { workshop, machineId });
+  const count = machineId ? 1 : machines.filter(m => !workshop || m.workshop === workshop).length;
+  const plannedHours = (plannedMinutes(period.start, Math.max(period.start, Math.min(period.end, now)), settings) / 60) * count;
+  const downtime = sum(list.map(j => downtimeHours(j, period, settings, now)));
+  const uptime = Math.max(0, plannedHours - downtime);
+  const breakdowns = list.filter(j => isBreakdown(j) && within(j.requestedAt, period));
+  const done = list.filter(j => within(j.completedAt, period));
+  const started = list.filter(j => within(j.startedAt, period) && j.receivedAt);
+  const issued = list.filter(j => within(j.orderedAt, period));
+  const preventiveDue = list.filter(j => j.workType === 'preventive' && j.dateNeeded
+    && within(dateEnd(j.dateNeeded) - 1, period) && (j.completedAt || dateEnd(j.dateNeeded) <= now));
+  const cost = sum(done.map(j => spareTotal(j.spares)));
+  const budget = Number(settings.budgetMonthly) > 0 ? Number(settings.budgetMonthly) * period.months : null;
+  return {
+    plannedHours: round(plannedHours),
+    downtime: round(downtime),
+    uptime: round(uptime),
+    availability: round(share(uptime, plannedHours)),
+    mtbf: breakdowns.length ? round(uptime / breakdowns.length) : null,
+    mttr: round(mean(done.filter(j => j.startedAt).map(j => hours(j.completedAt - j.startedAt)))),
+    response: round(mean(started.map(j => hours(j.startedAt - j.receivedAt)))),
+    pm: round(share(preventiveDue.filter(j => j.completedAt && j.completedAt <= dateEnd(j.dateNeeded)).length, preventiveDue.length)),
+    planned: round(share(issued.filter(j => !isBreakdown(j)).length, issued.length)),
+    plannedCount: issued.filter(j => !isBreakdown(j)).length,
+    unplannedCount: issued.filter(isBreakdown).length,
+    cost,
+    costVsBudget: budget ? round(share(cost, budget)) : null,
+    budget,
+    closed: round(share(issued.filter(j => j.status === 'closed').length, issued.length)),
+    safety: done.filter(j => j.safetyIncident).length,
+  };
+}
+
+// The figures of the report, in its order.
+export const KPI_ROWS = [
+  { key: 'downtime', label: 'Total downtime', unit: 'h', better: 'lower' },
+  { key: 'uptime', label: 'Machine uptime', unit: 'h', better: 'higher' },
+  { key: 'availability', label: 'Availability', unit: '%', better: 'higher' },
+  { key: 'mtbf', label: 'Mean time between failures', unit: 'h', better: 'higher' },
+  { key: 'mttr', label: 'Mean time to repair', unit: 'h', better: 'lower' },
+  { key: 'response', label: 'Response time', unit: 'h', better: 'lower' },
+  { key: 'pm', label: 'Preventive maintenance compliance', unit: '%', better: 'higher' },
+  { key: 'planned', label: 'Planned work (against unplanned)', unit: '%', better: 'higher' },
+  { key: 'cost', label: 'Maintenance cost', unit: 'UGX', better: 'lower' },
+  { key: 'costVsBudget', label: 'Cost against budget', unit: '%', better: 'lower' },
+  { key: 'closed', label: 'Work orders closed', unit: '%', better: 'higher' },
+  { key: 'safety', label: 'Safety incidents', unit: '', better: 'lower' },
+];
+
+export function formatKpi(value, unit) {
+  if (value == null) return 'No data';
+  if (unit === 'UGX') return `UGX ${Math.round(value).toLocaleString('en-US')}`;
+  const n = Number(value).toLocaleString('en-US', { maximumFractionDigits: 1 });
+  return unit === '%' ? `${n}%` : unit ? `${n} ${unit}` : n;
+}
+
+export function kpiStatus(value, target, better) {
+  if (target === undefined || target === null || target === '') return 'unset';
+  if (value == null) return 'none';
+  return (better === 'lower' ? value <= Number(target) : value >= Number(target)) ? 'met' : 'missed';
+}
+
+const isResolved = j => j.status === 'completed' || j.status === 'closed';
+
+export function weeklySummary({ jobs, period, workshop = '', machineId = '' }) {
+  const list = scoped(jobs, { workshop, machineId });
+  const reported = list.filter(j => within(j.requestedAt, period));
+  const resolved = reported.filter(isResolved);
+  const repairs = list.filter(j => within(j.completedAt, period) && j.startedAt).map(j => hours(j.completedAt - j.startedAt));
+  return {
+    reported: reported.length,
+    resolved: resolved.length,
+    pending: reported.length - resolved.length,
+    completionRate: share(resolved.length, reported.length),
+    pendingRate: share(reported.length - resolved.length, reported.length),
+    repairHours: round(sum(repairs)),
+    mttr: round(mean(repairs)),
+  };
+}
+
+// Weeks within a month, months within a quarter or year.
+export function buckets(period) {
+  const out = [];
+  if (period.type === 'month') {
+    for (let start = period.start, day = 1; start < period.end; start += 7 * DAY, day += 7) {
+      const end = Math.min(period.end, start + 7 * DAY);
+      out.push({ start, end, label: `${day}-${local(end - 1).getUTCDate()}` });
+    }
+  } else {
+    for (let i = 0; i < period.months; i++) {
+      const d = local(period.start);
+      const start = fromLocal(d.getUTCFullYear(), d.getUTCMonth() + i);
+      out.push({ start, end: fromLocal(d.getUTCFullYear(), d.getUTCMonth() + i + 1), label: MONTHS[local(start).getUTCMonth()].slice(0, 3) });
+    }
+  }
+  return out;
+}
+
+export function trend({ jobs, period, workshop = '', machineId = '' }) {
+  const list = scoped(jobs, { workshop, machineId });
+  return buckets(period).map(b => ({
+    label: b.label,
+    reported: list.filter(j => within(j.requestedAt, b)).length,
+    resolved: list.filter(j => within(j.completedAt, b)).length,
+  }));
+}
+
+export function downtimeByWorkshop({ jobs, period, settings = DEFAULT_SETTINGS, now = Date.now() }) {
+  const totals = new Map();
+  for (const j of live(jobs)) {
+    const h = downtimeHours(j, period, settings, now);
+    if (h > 0) totals.set(j.workshop, (totals.get(j.workshop) || 0) + h);
+  }
+  return [...totals].map(([workshop, h]) => ({ workshop, hours: round(h) })).sort((a, b) => b.hours - a.hours);
+}
+
+// ---- machines -------------------------------------------------------------
+export function nextMachineId(workshop, machines) {
+  const code = WORKSHOP_CODE[workshop] || workshop.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'XX';
+  const prefix = `KMC-${code}-`;
+  const last = machines.reduce((n, m) => (m.id?.startsWith(prefix) ? Math.max(n, Number(m.id.slice(prefix.length)) || 0) : n), 0);
+  return prefix + String(last + 1).padStart(3, '0');
+}
+
+export const MACHINE_CSV_HEADERS = ['Machine ID', 'Workshop', 'Equipment Name', 'Make/Model', 'Serial Number'];
+
+export function readMachineCsv(text) {
+  const [head, ...rows] = parseCsv(text);
+  if (!head) return [];
+  const names = head.map(h => h.toLowerCase());
+  const col = (...wanted) => names.findIndex(n => wanted.some(w => n.startsWith(w)));
+  const at = { id: col('machine id', 'id'), workshop: col('workshop', 'line'), name: col('equipment', 'name'), make: col('make'), serial: col('serial') };
+  return rows.map((r, i) => ({ line: i + 2, ...Object.fromEntries(Object.entries(at).map(([k, c]) => [k, c < 0 ? '' : (r[c] || '').trim()])) }));
+}
+
+const FIELDS = ['workshop', 'name', 'make', 'serial'];
+const sameName = m => `${m.workshop}|${m.name}|${m.make}|${m.serial}`.toLowerCase();
+
+export function compareUpload(existing, rows) {
+  const byId = new Map(existing.map(m => [m.id, m]));
+  const known = new Map(existing.map(m => [sameName(m), m]));
+  const result = { added: [], changed: [], unchanged: [], invalid: [], repeatedSerials: [] };
+  const all = [...existing];
+  const seen = new Set();
+  for (const row of rows) {
+    const workshop = WORKSHOPS.find(w => w.toLowerCase() === row.workshop.toLowerCase());
+    if (!row.name || !workshop) { result.invalid.push({ ...row, why: !row.name ? 'No equipment name' : `Unknown workshop "${row.workshop}"` }); continue; }
+    if (row.id && seen.has(row.id)) { result.invalid.push({ ...row, why: `Machine ID ${row.id} is in the file twice` }); continue; }
+    const clean = { id: row.id, workshop, name: row.name, make: row.make, serial: row.serial };
+    const old = clean.id ? byId.get(clean.id) : known.get(sameName(clean));
+    if (old) {
+      clean.id = old.id;
+      (FIELDS.some(f => (old[f] || '') !== clean[f]) ? result.changed : result.unchanged).push(clean);
+      all.splice(all.findIndex(m => m.id === old.id), 1, clean);
+    } else {
+      clean.id = clean.id || nextMachineId(workshop, all);
+      result.added.push(clean);
+      all.push(clean);
+    }
+    seen.add(clean.id);
+  }
+  const serials = new Map();
+  for (const m of all) if (m.serial) serials.set(m.serial, (serials.get(m.serial) || 0) + 1);
+  result.repeatedSerials = [...serials].filter(([s, n]) => n > 1 && [...result.added, ...result.changed].some(m => m.serial === s)).map(([s]) => s);
+  return result;
+}

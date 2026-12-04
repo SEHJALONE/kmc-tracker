@@ -1,5 +1,18 @@
 # Updating the live Apps Script (about 15 minutes)
 
+## 4 Dec 2026: maintenance and password reset codes
+
+1. Replace the whole of `Code.gs` with `Code-with-email.gs`, and the whole of the
+   `Mail` file with `Mail.gs` (keep your `MAIL_FROM` and admin address lines).
+2. Add a new script file named `Maintenance` and paste `Maintenance.gs` into it.
+3. Run `setupMaintenance` once from the editor, then `checkMail` to see how much
+   of today's email allowance is left.
+4. **Deploy > Manage deployments > edit > New version** (same web address).
+5. In User Management tick *Maintenance technician* or *Maintenance supervisor*
+   for those people; they sign in again. Then upload the equipment CSV under
+   Maintenance > Machines and tools, and enter targets and the monthly budget on
+   the Dashboard.
+
 **Why.** The live script ("Password masterdata") is the version from 3 Aug. The
 website has moved on, so every admin action (list, approve, deny, create user)
 is answered with `unauthorized`, no email can be sent, and each attempt to send

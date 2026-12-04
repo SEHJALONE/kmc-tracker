@@ -1,0 +1,140 @@
+import { describe, it, expect } from 'vitest';
+import {
+  tabsFor, nextWorkOrderId, plannedMinutes, periodFor, shiftPeriod, computeKpis, kpiStatus, weeklySummary,
+  trend, downtimeByWorkshop, spareTotal, progressOf, nextMachineId, readMachineCsv, compareUpload, DEFAULT_SETTINGS,
+} from '../data/maintenance';
+
+// Kampala is UTC+3: 08:00 local is 05:00Z.
+const at = s => Date.parse(`${s}+03:00`);
+
+describe('who sees which maintenance tabs', () => {
+  const all = ['request', 'orders', 'execute', 'equipment', 'dashboard'];
+  it('gives most people only the request', () => {
+    for (const role of ['user', 'supervisor', 'manager', 'useradmin']) expect(tabsFor(role, [])).toEqual(['request']);
+  });
+  it('gives technicians request and execution', () => expect(tabsFor('user', ['mainttech'])).toEqual(['request', 'execute']));
+  it('gives maintenance supervisors, directors and the system admin everything', () => {
+    expect(tabsFor('user', ['maintsup'])).toEqual(all);
+    expect(tabsFor('director', [])).toEqual(all);
+    expect(tabsFor('systemadmin', [])).toEqual(all);
+  });
+});
+
+describe('work order numbers', () => {
+  it('are month, year and a count that restarts each month', () => {
+    expect(nextWorkOrderId([], at('2026-12-04T09:00:00'))).toBe('1226001');
+    expect(nextWorkOrderId(['1226001', '1226007', '1126040'], at('2026-12-31T23:30:00'))).toBe('1226008');
+    expect(nextWorkOrderId(['1226008'], at('2027-01-01T00:30:00'))).toBe('0127001');
+  });
+});
+
+describe('planned operating time', () => {
+  it('counts only planned hours', () => {
+    // Friday 15:00 to Monday 10:00: one hour Friday, two on Monday.
+    expect(plannedMinutes(at('2026-12-04T15:00:00'), at('2026-12-07T10:00:00'), DEFAULT_SETTINGS)).toBe(180);
+    expect(plannedMinutes(at('2026-12-05T09:00:00'), at('2026-12-06T18:00:00'), DEFAULT_SETTINGS)).toBe(0);
+  });
+});
+
+describe('periods', () => {
+  it('follows a July to June year', () => {
+    const q = periodFor('quarter', at('2026-12-04T09:00:00'));
+    expect(q.label).toBe('Q2 FY2026/27');
+    expect([q.start, q.end]).toEqual([at('2026-10-01T00:00:00'), at('2027-01-01T00:00:00')]);
+    expect(periodFor('year', at('2026-06-30T12:00:00')).label).toBe('FY2025/26');
+    expect(periodFor('month', at('2026-12-04T09:00:00')).label).toBe('December 2026');
+    expect(shiftPeriod(q, -1).label).toBe('Q1 FY2026/27');
+  });
+});
+
+const job = extra => ({
+  status: 'closed', workshop: 'Machine Shop', machineId: 'KMC-MS-001', urgency: 'critical', machineStopped: true,
+  workType: 'breakdown', requestedAt: at('2026-12-01T08:00:00'), receivedAt: at('2026-12-01T08:00:00'),
+  orderedAt: at('2026-12-01T08:30:00'), startedAt: at('2026-12-01T09:00:00'), completedAt: at('2026-12-01T12:00:00'),
+  closedAt: at('2026-12-01T13:00:00'), spares: [{ description: 'Belt', qty: 2, price: 50000 }], ...extra,
+});
+
+describe('KPIs', () => {
+  const machines = [{ id: 'KMC-MS-001', workshop: 'Machine Shop' }, { id: 'KMC-PS-001', workshop: 'Paint Shop' }];
+  const jobs = [
+    job(),
+    job({ machineId: 'KMC-PS-001', workshop: 'Paint Shop', urgency: 'medium', machineStopped: false, workType: 'preventive',
+      dateNeeded: '2026-12-02', startedAt: at('2026-12-01T11:00:00'), completedAt: at('2026-12-01T12:00:00'),
+      status: 'completed', closedAt: null, spares: [], safetyIncident: true }),
+    job({ status: 'cancelled' }),
+  ];
+  const period = periodFor('month', at('2026-12-02T12:00:00'));
+  const now = at('2026-12-04T17:00:00');       // four planned days gone
+
+  it('computes the eleven figures from what happened', () => {
+    const k = computeKpis({ jobs, machines, period, settings: { ...DEFAULT_SETTINGS, budgetMonthly: 400000 }, now });
+    expect(k.downtime).toBe(4);                // 08:00 to 12:00 on the stopped machine
+    expect(k.uptime).toBe(4 * 8 * 2 - 4);
+    expect(k.availability).toBeCloseTo(60 / 64 * 100);
+    expect(k.mtbf).toBe(60);
+    expect(k.mttr).toBe(2);                    // (3 h + 1 h) / 2
+    expect(k.response).toBe(2);                // (1 h + 3 h) / 2
+    expect(k.pm).toBe(100);
+    expect(k.planned).toBe(50);
+    expect(k.cost).toBe(100000);
+    expect(k.costVsBudget).toBe(25);
+    expect(k.closed).toBe(50);
+    expect(k.safety).toBe(1);
+  });
+
+  it('never invents a figure there is nothing to base it on', () => {
+    const k = computeKpis({ jobs: [], machines, period, settings: DEFAULT_SETTINGS, now });
+    expect([k.mtbf, k.mttr, k.response, k.pm, k.planned, k.costVsBudget, k.closed]).toEqual([null, null, null, null, null, null, null]);
+    expect(k.availability).toBe(100);
+    expect(kpiStatus(5, undefined, 'lower')).toBe('unset');
+    expect(kpiStatus(5, 6, 'lower')).toBe('met');
+    expect(kpiStatus(5, 6, 'higher')).toBe('missed');
+    expect(kpiStatus(null, 6, 'higher')).toBe('none');
+  });
+
+  it('can be narrowed to a workshop or one machine', () => {
+    const k = computeKpis({ jobs, machines, period, settings: DEFAULT_SETTINGS, now, workshop: 'Paint Shop' });
+    expect([k.downtime, k.safety]).toEqual([0, 1]);
+    expect(computeKpis({ jobs, machines, period, settings: DEFAULT_SETTINGS, now, machineId: 'KMC-MS-001' }).uptime).toBe(28);
+  });
+
+  it('adds the weekly summary figures', () => {
+    const s = weeklySummary({ jobs: [...jobs, job({ status: 'ordered', completedAt: null, startedAt: null })], period });
+    expect(s).toMatchObject({ reported: 3, resolved: 2, pending: 1, repairHours: 4, mttr: 2 });
+    expect(Math.round(s.completionRate)).toBe(67);
+    expect(Math.round(s.pendingRate)).toBe(33);
+  });
+
+  it('draws the trend and the downtime by workshop', () => {
+    const t = trend({ jobs, period });
+    expect(t[0]).toMatchObject({ label: '1-7', reported: 2, resolved: 2 });
+    expect(downtimeByWorkshop({ jobs, period, settings: DEFAULT_SETTINGS, now })).toEqual([{ workshop: 'Machine Shop', hours: 4 }]);
+  });
+});
+
+describe('forms', () => {
+  it('totals spares and labour', () => expect(spareTotal([{ qty: 2, price: 500 }, { qty: '1.5', price: '1000' }, {}])).toBe(2500));
+  it('shows how far a request has got', () => {
+    expect(progressOf({ status: 'sent' })).toBe(1);
+    expect(progressOf({ status: 'received', approvedAt: 0 })).toBe(2);
+    expect(progressOf({ status: 'repairing' })).toBe(4);
+    expect(progressOf({ status: 'closed' })).toBe(6);
+  });
+});
+
+describe('machine list', () => {
+  const existing = [{ id: 'KMC-MS-001', workshop: 'Machine Shop', name: 'Laser', make: 'A', serial: '1' }];
+  it('numbers a new machine after the last one in its workshop', () => {
+    expect(nextMachineId('Machine Shop', existing)).toBe('KMC-MS-002');
+    expect(nextMachineId('Paint Shop', existing)).toBe('KMC-PS-001');
+  });
+  it('shows what an upload would add, change and repeat before saving', () => {
+    const rows = readMachineCsv('﻿Machine ID,Workshop,Equipment Name,Make/Model,Serial Number\r\n'
+      + 'KMC-MS-001,Machine Shop,Laser,B,1\r\n,Paint Shop,Booth,C,7\r\n,Paint Shop,Booth 2,C,7\r\n,Paint Shop,,C,8\r\n');
+    const r = compareUpload(existing, rows);
+    expect(r.changed.map(m => m.id)).toEqual(['KMC-MS-001']);
+    expect(r.added.map(m => m.id)).toEqual(['KMC-PS-001', 'KMC-PS-002']);
+    expect(r.repeatedSerials).toEqual(['7']);
+    expect(r.invalid).toHaveLength(1);
+  });
+});

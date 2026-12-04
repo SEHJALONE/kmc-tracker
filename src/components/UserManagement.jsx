@@ -26,6 +26,8 @@ const SUPPLEMENTARY_ROLE_OPTIONS = [
   { value: 'cadeng', label: 'CAD Engineer (station drawings)', color: '#0369a1' },
   { value: 'typeapproval', label: 'Type Approvals (VIN register)', color: '#4338ca' },
   { value: 'otherlines', label: 'Work on other lines (job orders)', color: '#b45309' },
+  { value: 'mainttech', label: 'Maintenance technician', color: '#0e7490' },
+  { value: 'maintsup', label: 'Maintenance supervisor', color: '#15803d' },
 ];
 
 function buildStationsByLine() {

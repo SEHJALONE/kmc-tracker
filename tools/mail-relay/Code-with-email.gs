@@ -94,6 +94,8 @@ function doPost(e) {
     // ── Start/End Travel Card tasks (signed-in; see "Open tasks" below) ─────────
     // Station drawings (signed-in; see Drawings.gs).
     if (e && e.parameter && /^drawing[A-Z]/.test(String(e.parameter.action || ""))) return drawingsApi_(e.parameter);
+    // Maintenance requests, work orders and machines (signed-in; see Maintenance.gs).
+    if (e && e.parameter && /^maint[A-Z]/.test(String(e.parameter.action || ""))) return maintenanceApi_(e.parameter);
     if (e && e.parameter && e.parameter.action === "saveTravelTask")  return saveTravelTask_(e.parameter);
     if (e && e.parameter && e.parameter.action === "listTravelTasks") return listTravelTasks_(e.parameter);
     // Supervisors watching their shops' open tasks (see listShopTasks_).

@@ -41,6 +41,7 @@ import { canManageDrawings } from './drawings/permissions';
 import TabBar, { TabStage } from './components/ui/TabBar';
 // Loaded only when opened, so the CAD and PDF libraries do not slow the tracker.
 const DrawingLibrary = lazy(() => import('./drawings/DrawingLibrary'));
+const MaintenancePage = lazy(() => import('./components/maintenance/MaintenancePage'));
 
 // ── Theme helpers ──────────────────────────────────────────────────────────────
 function getInitialTheme() {
@@ -393,6 +394,7 @@ export default function App() {
       onSelectJobOrders={hasJobOrders ? () => setMode('job-orders') : null}
       onSelectShopFloor={hasShopFloor ? () => setMode('shop-floor') : null}
       onSelectDrawings={canManageDrawings(role, roles) ? () => setMode('drawings') : null}
+      onSelectMaintenance={() => setMode('maintenance')}
       onSelectOtherProjects={hasOtherProjects ? () => setMode('other-projects') : null}
       onSelectMyJobs={hasMyJobs ? () => { setTcView('jobs'); setMode('travelcard'); } : null}
       role={role}
@@ -423,6 +425,13 @@ export default function App() {
   if (mode === 'drawings' && canManageDrawings(role, roles)) return (
     <Suspense fallback={<p style={{ padding: 24 }}>Loading station drawings…</p>}>
       <DrawingLibrary catalog={catalog} onBack={() => setMode('home')} theme={theme} onToggleTheme={toggleTheme} userName={username} />
+    </Suspense>
+  );
+
+  // Everyone can ask for a repair; the other tabs depend on the maintenance roles.
+  if (mode === 'maintenance') return (
+    <Suspense fallback={<p style={{ padding: 24 }}>Loading maintenance…</p>}>
+      <MaintenancePage role={role} roles={roles} username={username} onBack={() => setMode('home')} theme={theme} onToggleTheme={toggleTheme} />
     </Suspense>
   );
 

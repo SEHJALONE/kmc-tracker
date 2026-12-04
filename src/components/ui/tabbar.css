@@ -6,7 +6,7 @@
   box-shadow: var(--socket-shadow), var(--panel-shadow); border-radius: 999px; }
 .tb-pill { position: absolute; top: 6px; bottom: 6px; left: 0; border-radius: 999px; background: var(--btn); box-shadow: 0 8px 22px rgba(0,0,0,.35);
   transition: transform .55s cubic-bezier(.65,0,.25,1.2), width .55s cubic-bezier(.65,0,.25,1.2); }
-.tb-tab { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px;
+.tb-tab { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px;
   padding: 0 8px; border: 0; background: none; border-radius: 999px; font-family: var(--font-label); font-size: 13px; font-weight: 600;
   color: var(--text-muted); cursor: pointer; touch-action: manipulation; transition: color .25s; }
 .tb-tab[aria-selected="true"] { color: var(--ink); }
@@ -35,7 +35,7 @@
   .tb-road { display: none; }
   .tb-rail { border-radius: 22px; padding: 4px; gap: 2px; }
   .tb-pill { top: 4px; bottom: 4px; border-radius: 18px; }
-  .tb-tab { flex-direction: column; gap: 1px; min-height: 50px; padding: 4px 2px; font-size: 10.5px; border-radius: 18px; }
+  .tb-tab { flex: 1 1 0; flex-direction: column; gap: 1px; min-height: 50px; padding: 4px 2px; font-size: 10.5px; border-radius: 18px; }
   .tb-long { display: none; }
   .tb-short { display: block; max-width: 100%; }
   .tb-badge { position: absolute; top: 2px; left: calc(50% + 6px); }
