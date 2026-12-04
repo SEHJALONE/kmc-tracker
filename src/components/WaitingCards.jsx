@@ -1,5 +1,6 @@
 // Sends Travel Cards that are waiting on this device (on opening the site, on
-// signing in, when the connection returns) and says how many are left.
+// signing in, when the connection returns, and every minute) and says how many
+// are left.
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { flushOutbox, waitingCards, onOutboxChange } from '../data/cardOutbox';
 import { onSignIn, onSignOut, onExpired, sessionUser } from '../data/session';
@@ -11,6 +12,8 @@ function filedLate(entry) {
   if (entry.taskId) closeStoredTask(entry.username, entry.taskId);
   Promise.resolve(notifyApprovers(entry.card)).catch(e => console.warn('Approval email not sent:', e.message));
 }
+
+const RETRY_EVERY = 60_000;
 
 const bar = {
   position: 'fixed', top: 8, left: 12, right: 12, zIndex: 4900, margin: '0 auto', maxWidth: 560,
@@ -34,6 +37,7 @@ export default function WaitingCards() {
   useEffect(() => {
     const online = () => send();
     window.addEventListener('online', online);
+    const timer = setInterval(online, RETRY_EVERY);
     const stops = [
       onOutboxChange(redraw),
       onSignIn(() => { redraw(); send(); }),
@@ -41,7 +45,7 @@ export default function WaitingCards() {
       onExpired(redraw),
     ];
     send();
-    return () => { window.removeEventListener('online', online); stops.forEach(stop => stop()); };
+    return () => { clearInterval(timer); window.removeEventListener('online', online); stops.forEach(stop => stop()); };
   }, [send]);
 
   const user = sessionUser();

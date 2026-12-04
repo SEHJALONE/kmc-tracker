@@ -189,14 +189,14 @@ function doPost(e) {
     // form param, same style as catalog/access actions) ───────────────────────
     if (e && e.parameter && (e.parameter.action === "saveNCR" || e.parameter.action === "updateNCR")) {
       const ncr = parsedOrEmpty_(e.parameter.payload);
-      return saveGate_(e.parameter.action, e.parameter.session || ncr.session, ncr.ncrId)
+      return saveGate_(e.parameter.action, e.parameter.session || ncr.session, ncr.ncrId, e.parameter.client)
         || (e.parameter.action === "saveNCR" ? saveNCR_(e.parameter.payload) : updateNCR_(e.parameter.payload));
     }
 
     // ── Station consumables (src/hooks/useStationConsumables.js) — plain form
     // params, no payload, so an older deployment rejects them harmlessly ────
     if (e && e.parameter && (e.parameter.action === "addStationConsumable" || e.parameter.action === "deleteStationConsumable")) {
-      return saveGate_(e.parameter.action, e.parameter.session, e.parameter.code)
+      return saveGate_(e.parameter.action, e.parameter.session, e.parameter.code, e.parameter.client)
         || (e.parameter.action === "addStationConsumable" ? addStationConsumable_(e.parameter) : deleteStationConsumable_(e.parameter));
     }
 
@@ -210,7 +210,7 @@ function doPost(e) {
     const writer = data && payloadWriter_(data.action);
     if (writer) {
       delete data.session;
-      return saveGate_(data.action, session, data.id || data.recordId) || writer(data);
+      return saveGate_(data.action, session, data.id || data.recordId, e.parameter.client) || writer(data);
     }
 
     // ── Submission edits — both a general user editing their own pending
@@ -235,7 +235,7 @@ function doPost(e) {
 
     // ── Travel-card submission (existing, default) ────────────────────────────
     delete data.session;
-    const refused = saveGate_("card", session, cardRecordId_(data.recordId));
+    const refused = saveGate_("card", session, cardRecordId_(data.recordId), e.parameter.client);
     if (refused) return refused;
     const ss        = SpreadsheetApp.openById(TRACKER_SHEET_ID);
     const trackerSs = SpreadsheetApp.openById(TRACKER_SHEET_ID);
@@ -261,7 +261,10 @@ function doPost(e) {
       writeTrackerLog(trackerSs, data, id);
 
       return response({ status: "ok", id });
-    } finally { lock.releaseLock(); }
+    } finally {
+      SpreadsheetApp.flush();   // the next holder of the lock must see these rows
+      lock.releaseLock();
+    }
   } catch (err) {
     return response({ status: "error", message: err.message });
   }
@@ -1471,7 +1474,7 @@ function checkSession_(params) {
 // Every save is noted in the private "save_log" tab: when, who, what. Sign-in
 // is only demanded once the switch is on (requireSignInForSaves).
 const SAVE_LOG_TAB = "save_log";
-const SAVE_LOG_HEADERS = ["timestamp", "username", "kind", "record_id"];
+const SAVE_LOG_HEADERS = ["timestamp", "username", "kind", "record_id", "client"];
 const SAVE_LOG_KEEP = 5000;
 const SIGHTING_ROLES = ["supervisor", "manager", "director", "systemadmin", "useradmin"];
 // Kinds not listed here are open to any signed-in account.
@@ -1485,21 +1488,22 @@ function maySave_(kind, s) {
   return true;
 }
 // null when the save may go ahead, otherwise the refusal to send back.
-function saveGate_(kind, session, recordId) {
+function saveGate_(kind, session, recordId, client) {
   const s = verifySession_(session);
   if (PropertiesService.getScriptProperties().getProperty("require_signed_saves") === "1") {
     if (!s) return response({ status: "error", message: "unauthorized" });
     if (!maySave_(kind, s)) return response({ status: "error", message: "not-allowed" });
   }
-  noteSave_(s ? s.username : "", kind, recordId);
+  noteSave_(s ? s.username : "", kind, recordId, client);
   return null;
 }
-function noteSave_(username, kind, recordId) {
+function noteSave_(username, kind, recordId, client) {
   try {
     // The id comes from the request, so nothing that could start a formula survives.
     const id = String(recordId || "").replace(/[^A-Za-z0-9_.: -]/g, "").replace(/^[^A-Za-z0-9]+/, "").slice(0, 80);
     const sh = getOrCreate(privateSs_(), SAVE_LOG_TAB, SAVE_LOG_HEADERS);
-    sh.appendRow([new Date().toISOString(), username, kind, id]);
+    const version = String(client || "").replace(/[^0-9]/g, "").slice(0, 4);   // empty: a page loaded before the site sent it
+    sh.appendRow([new Date().toISOString(), username, kind, id, version]);
     while (sh.getLastRow() > SAVE_LOG_KEEP + 1) sh.deleteRow(2);
   } catch (err) { Logger.log("save_log: " + err); }   // never blocks a save
 }

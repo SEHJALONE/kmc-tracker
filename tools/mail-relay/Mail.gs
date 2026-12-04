@@ -456,6 +456,18 @@ function reportFetchOptions_() {
   const key = PropertiesService.getScriptProperties().getProperty("report_key");
   return { muteHttpExceptions: true, headers: key ? { "x-report-key": key } : {} };
 }
+// Run from the editor after setting REPORT_KEY on the site. Sends no email.
+function checkReportKey() {
+  const say = function (ok, text) { Logger.log(text); return ok; };
+  if (!PropertiesService.getScriptProperties().getProperty("report_key")) return say(false, "No report key yet. Run setReportKey() first.");
+  const url = MAIL_APP_URL + "/api/build-report?part=workbook";
+  const answer = function (options) { return UrlFetchApp.fetch(url, options).getResponseCode(); };
+  const keyed = answer(reportFetchOptions_());
+  if (keyed === 401) return say(false, "The key in the site's REPORT_KEY setting does not match this one. Copy it again and redeploy the site.");
+  if (keyed !== 200) return say(false, "The report service answered " + keyed + ".");
+  if (answer({ muteHttpExceptions: true, headers: {} }) !== 401) return say(false, "The report works, but the site is not asking for a key. Add REPORT_KEY and redeploy the site.");
+  return say(true, "The report key is accepted.");
+}
 
 function setScheduledReportRecipients(list) {
   const r = mailRecipients_(list);
@@ -736,32 +748,62 @@ function scheduledReportHtml_(s, busCount, stopUrl) {
   "</div>";
 }
 
-// Time trigger, every 15 minutes. nowMs is for tests.
-function runReportSchedules(nowMs) {
-  const k = kampalaParts_(typeof nowMs === "number" ? nowMs : Date.now());
+// Building and sending a report takes minutes, and every save in the script
+// waits on the same lock. So the lock is held only to take the due schedules and
+// to record each result. A claim left by a run that died lapses.
+const REPORT_CLAIM_MS = 10 * 60000;
+
+function claimDueSchedules_(k, now) {
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
-  let sent = 0;
   try {
     const list = reportSchedules_();
-    const cache = {};
+    const due = list.filter(function (s) {
+      if (s.lastSent === k.date) return false;
+      if (s.schedule === "weekly" && s.weekday !== k.day) return false;
+      if (s.sendingSince && now - s.sendingSince < REPORT_CLAIM_MS) return false;
+      return k.hhmm >= s.time;
+    });
+    due.forEach(function (s) { s.sendingSince = now; });
+    if (due.length) saveReportSchedules_(list);
+    return due;
+  } finally { lock.releaseLock(); }
+}
+
+// Applied to the list as it is now: one cancelled meanwhile stays cancelled.
+function recordSchedule_(id, changes) {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const list = reportSchedules_();
     list.forEach(function (s) {
-      if (s.lastSent === k.date) return;
-      if (s.schedule === "weekly" && s.weekday !== k.day) return;
-      if (k.hhmm < s.time) return;
-      try {
-        const rep = reportAttachments_(s.from, s.to_date, cache);
-        s.to.forEach(function (addr) {
-          mailSend_({ to: [addr], subject: s.subject, html: scheduledReportHtml_(s, rep.busCount, reportStopUrl_(addr, s.id)), attachments: rep.files });
-          sent++;
-        });
-        s.lastSent = k.date; s.lastError = "";
-      } catch (err) {
-        s.lastError = String(err && err.message || err).slice(0, 200);
-        Logger.log("Schedule " + s.id + " failed: " + s.lastError);
-      }
+      if (s.id !== id) return;
+      delete s.sendingSince;
+      Object.keys(changes).forEach(function (key) { s[key] = changes[key]; });
     });
     saveReportSchedules_(list);
   } finally { lock.releaseLock(); }
+}
+
+// Time trigger, every 15 minutes. nowMs is for tests.
+function runReportSchedules(nowMs) {
+  const now = typeof nowMs === "number" ? nowMs : Date.now();
+  const k = kampalaParts_(now);
+  const cache = {};
+  let sent = 0;
+  claimDueSchedules_(k, now).forEach(function (s) {
+    let result;
+    try {
+      const rep = reportAttachments_(s.from, s.to_date, cache);
+      s.to.forEach(function (addr) {
+        mailSend_({ to: [addr], subject: s.subject, html: scheduledReportHtml_(s, rep.busCount, reportStopUrl_(addr, s.id)), attachments: rep.files });
+        sent++;
+      });
+      result = { lastSent: k.date, lastError: "" };
+    } catch (err) {
+      result = { lastError: String(err && err.message || err).slice(0, 200) };
+      Logger.log("Schedule " + s.id + " failed: " + result.lastError);
+    }
+    recordSchedule_(s.id, result);
+  });
   return sent;
 }
 

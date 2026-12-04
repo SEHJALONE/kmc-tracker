@@ -55,7 +55,7 @@ describe('who may save', () => {
 
   it('accepts unsigned saves while the switch is off and notes them', async () => {
     expect((await env.call({ ...SAVES.card })).status).toBe('ok');
-    expect(env.rows('save_log')[0]).toEqual(['timestamp', 'username', 'kind', 'record_id']);
+    expect(env.rows('save_log')[0]).toEqual(['timestamp', 'username', 'kind', 'record_id', 'client']);
     expect(log(env)).toEqual([{ username: '', kind: 'card', id: ID }]);
   });
 
@@ -149,6 +149,26 @@ describe('who may save', () => {
   it('never lets a record id become a formula in the private sheet', async () => {
     await env.call(viaPayload('updateHandover', { id: '=IMPORTXML("http://x","//a")' }));
     expect(log(env)[0].id.startsWith('=')).toBe(false);
+  });
+});
+
+describe('what the save log and the lock record', () => {
+  let env;
+  beforeEach(() => { env = loadScripts([SOURCE]); });
+
+  it('notes which site version sent each kind of save', async () => {
+    for (const kind of ['card', 'saveNCR', 'addStationConsumable', 'saveHandover']) await env.call({ ...SAVES[kind], client: '2' });
+    await env.call({ ...SAVES.saveMOC });
+    await env.call({ ...SAVES.saveMOC, client: '=1+1' });
+    expect(env.rows('save_log').slice(1).map(r => r[4])).toEqual(['2', '2', '2', '2', '', '11']);
+  });
+
+  it('writes a card through to the sheet before letting the next one look', async () => {
+    const order = [];
+    env.sandbox.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() { order.push('release'); } }) };
+    env.sandbox.SpreadsheetApp.flush = () => order.push('flush');
+    await env.call({ ...SAVES.card });
+    expect(order.slice(-2)).toEqual(['flush', 'release']);
   });
 });
 

@@ -134,6 +134,33 @@ describe('cards waiting on the device', () => {
   });
 });
 
+describe('a save the server could not finish', () => {
+  it('is kept for automatic resending, unless the server refused it for good', async () => {
+    answers = [refused('Lock timeout: another process was holding the lock for too long.'), refused('Service Spreadsheets timed out'), refused('unknown-action'), refused('not-allowed')];
+    const got = [];
+    for (let i = 0; i < 4; i++) got.push((await postSave({ payload: '{}' })).retry);
+    expect(got).toEqual([true, true, false, false]);
+  });
+
+  it('says which site version sent it', async () => {
+    await postSave({ payload: '{}' });
+    expect(sent[0].client).toBe('2');
+  });
+
+  it('is sent again after a minute without anyone pressing anything', async () => {
+    vi.useFakeTimers();
+    try {
+      queueCard(card(), 'a.op');
+      answers = [refused('Lock timeout')];
+      await act(async () => { render(<WaitingCards />); });
+      expect(waitingCards('a.op').length).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      expect(waitingCards('a.op')).toEqual([]);
+      expect(cardsSent()).toEqual(['id-1', 'id-1']);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('filing a Travel Card', () => {
   const task = {
     taskId: 't-9', project: 'P', busModel: '12m EVS', vin: 'VIN1', line: 'Machine Shop', stationCode: 'B01-01',

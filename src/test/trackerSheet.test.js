@@ -2,7 +2,7 @@
 // with the person's sign-in, or (while the sheet is still shared) the old public
 // read when the server cannot answer.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fetchTracker, noteSave, onSheetNotice, resetTrackerSheetForTests } from '../data/trackerSheet';
+import { fetchTracker, fetchPublic, noteSave, onSheetNotice, resetTrackerSheetForTests } from '../data/trackerSheet';
 import { setSession, clearSession, getSession, onSignIn, onExpired } from '../data/session';
 
 const token = (hoursLeft = 1, role = 'user') =>
@@ -101,5 +101,15 @@ describe('sign-in events', () => {
     expect(getSession()).toBeNull();
     expect(heard).toHaveBeenCalledTimes(1);
     off();
+  });
+});
+
+describe('the public read of a closed sheet', () => {
+  it('is an error, never rows', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, text: async () => '<!DOCTYPE html>\n<p>Sign in</p>' })));
+    for (const tab of ['Catalog', 'submissions']) {
+      const res = await fetchPublic(tab);
+      expect([tab, res.ok]).toEqual([tab, false]);
+    }
   });
 });

@@ -34,7 +34,11 @@ export async function fetchPublic(tab) {
       if (text.slice(0, 500).toLowerCase().includes('record_id')) return answer(200, text);
     } catch { /* try the other feed */ }
   }
-  return fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}&t=${t}`);
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}&t=${t}`);
+  if (!res.ok) return res;
+  // A web page instead of CSV is a refusal, whatever its status says.
+  const text = await res.text();
+  return text.trimStart().startsWith('<') ? answer(502) : answer(200, text);
 }
 
 // A Response-like { ok, status, text() } for one tab.

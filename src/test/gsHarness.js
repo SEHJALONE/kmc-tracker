@@ -73,7 +73,7 @@ export function loadScripts(sources, { aliases = [], quota = 100 } = {}) {
     HtmlService: { createHtmlOutput: h => ({ setTitle() { return this; }, getContent: () => h }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     DriveApp: { createFolder: () => folder, getFolderById: () => folder, getFileById: id => drive.get(id) },
-    SpreadsheetApp: { openById: id => (id.startsWith('1TS2') ? sheets.priv : sheets.tracker) },
+    SpreadsheetApp: { openById: id => (id.startsWith('1TS2') ? sheets.priv : sheets.tracker), flush() {} },
     Utilities: {
       Charset: { UTF_8: 'utf8' }, DigestAlgorithm: { SHA_256: 'sha256' },
       getUuid: () => randomUUID(),
