@@ -69,6 +69,8 @@ function doPost(e) {
     if (e && e.parameter && e.parameter.action === "login") {
       return login_(e.parameter.username, e.parameter.password, e.parameter.remember === "1");
     }
+    // The website server asks who a session belongs to before it hands out data.
+    if (e && e.parameter && e.parameter.action === "checkSession") return checkSession_(e.parameter);
     // Forgot password (public: the emailed code is the proof).
     if (e && e.parameter && e.parameter.action === "requestPasswordReset") return requestPasswordReset_(e.parameter);
     if (e && e.parameter && e.parameter.action === "resetPassword")        return resetPassword_(e.parameter);
@@ -1463,6 +1465,13 @@ function verifySession_(token) {
     }
     return null;
   } catch (err) { return null; }
+}
+// Only what is needed to decide what someone may see: no contact details.
+function checkSession_(params) {
+  const s = verifySession_(params && params.session);
+  const u = s && userRecord_(s.username);
+  if (!u) return response({ status: "error", message: "unauthorized" });
+  return response({ status: "ok", user: { username: u.username, role: u.role, roles: u.roles, landing: u.landing } });
 }
 function legacyTokenEnabled_() {
   return PropertiesService.getScriptProperties().getProperty("legacy_token_off") !== "1";
