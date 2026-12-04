@@ -28,6 +28,7 @@ const PATHS = {
   undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 016 6',
   clear: 'M4 7h16M10 3h4M6 7l1 13h10l1-13M10 11v6M14 11v6',
   save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 
 export default function Icon({ name }) {

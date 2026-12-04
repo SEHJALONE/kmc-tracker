@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import DrawingPane from './DrawingPane';
 import Icon from './icons';
+import usePhone from './usePhone';
+import useTapToHide from './useTapToHide';
 import { hasUnsaved, loadAnnotations, saveAnnotations } from './annotationStore';
 import { loadCalibration, saveCalibration } from './calibrationStore';
 import { asFile, fingerprint } from './savedDrawings';
@@ -67,6 +69,9 @@ export default function DrawingWorkspace({
   const [notice, setNotice] = useState('');
   const [showList, setShowList] = useState(false);   // the other drawings
   const [showNotes, setShowNotes] = useState(!canManage);
+  const phone = usePhone();
+  const [sheet, setSheet] = useState('');          // phone: which bottom sheet is up
+  const [measuring, setMeasuring] = useState(false);   // phone: measuring strip raised
   const panes = useRef(new Map());
   const seen = useRef(new Set());   // drawings that have been on screen
   const rootRef = useRef(null);
@@ -188,7 +193,7 @@ export default function DrawingWorkspace({
       else if (e.key === '-') zoom(-1);
       else if (e.key === '0') pane()?.fit();
       else if (e.key.toLowerCase() === 'o') setOrtho(o => !o);
-      else if (e.key === 'Escape') setShowLayers(false);
+      else if (e.key === 'Escape') { setShowLayers(false); setSheet(''); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -225,13 +230,155 @@ export default function DrawingWorkspace({
 
   const unsaved = active ? hasUnsaved(active) : false;
   const saveName = canManage ? 'Publish' : 'Save';
+  const { bare, ...tapHandlers } = useTapToHide(phone && tool === 'pan' && !sheet);
+
+  const leave = () => { if (discardOk(docs)) onBack(); };
+  const toggleSheet = name => setSheet(s => (s === name ? '' : name));
+  const pickPan = () => { setTool('pan'); setMeasuring(false); setSheet(''); };
+  const toggleMeasure = () => {
+    setSheet('');
+    if (measuring) { pickPan(); return; }
+    setMeasuring(true);
+    if (toolFits('distance', active)) setTool('distance');
+  };
+
+  const measureCommands = () => (
+    <>
+      {MEASURE_TOOLS.filter(([id]) => id !== 'calibrate' || canCalibrate).map(([id, label]) => (
+        command(id, label, () => setTool(id), { 'aria-pressed': tool === id, disabled: !toolFits(id, active) })
+      ))}
+      {command('ortho', 'Ortho', () => setOrtho(o => !o), { 'aria-pressed': ortho, title: 'Horizontal and vertical only (O or F8)' })}
+      {command('snap', 'Snap', () => setSnapping(s => !s), { 'aria-pressed': snapping, disabled: active?.kind !== 'dxf', title: 'Snap to ends, centres and crossings (DXF)' })}
+      {command('undo', 'Undo', () => update(activeId, d => ({ measurements: d.measurements.slice(0, -1) })), { disabled: !active?.measurements.length })}
+      {command('clear', 'Clear', () => update(activeId, () => ({ measurements: [] })), { disabled: !active?.measurements.length })}
+      {command('save', unsaved ? saveName : `${saveName}ed ✓`.replace('Saveed', 'Saved'), save, { disabled: !unsaved, title: `${saveName} (Ctrl+S)`, className: unsaved ? 'primary' : '' })}
+    </>
+  );
+
+  const speedControl = () => (
+    <label className="dw-speed">
+      Speed <output>{speed}×</output>
+      <input type="range" aria-label="Zoom speed" min="0.25" max="10" step="0.25" value={speed}
+        onChange={e => setSpeed(Number(e.target.value))} />
+    </label>
+  );
+
+  const unitControls = () => (
+    <>
+      <label>Show measurements in{' '}
+        <select value={unit} onChange={e => setUnit(e.target.value)}>
+          {UNIT_CHOICES.map(u => <option key={u}>{u}</option>)}
+        </select>
+      </label>
+      {active.kind === 'dxf' && (
+        <label>This file was drawn in{' '}
+          <select value={active.fileUnit} onChange={e => update(activeId, () => ({ fileUnit: e.target.value, unitChanged: true }))}>
+            <option value="">not stated</option>
+            {UNIT_CHOICES.map(u => <option key={u}>{u}</option>)}
+          </select>
+        </label>
+      )}
+    </>
+  );
+
+  const pageControls = () => active?.kind === 'pdf' && active.pages > 1 && (
+    <span className="dw-group">
+      {button('‹', () => update(activeId, d => ({ page: d.page - 1 })), { disabled: active.page <= 1, 'aria-label': 'Previous page' })}
+      <span>Page {active.page} of {active.pages}</span>
+      {button('›', () => update(activeId, d => ({ page: d.page + 1 })), { disabled: active.page >= active.pages, 'aria-label': 'Next page' })}
+    </span>
+  );
+
+  const warnings = () => (
+    <>
+      {active.kind === 'dxf'
+        ? <span className="dw-warn">No dashed lines or leaders in DXF: check the PDF.</span>
+        : <span className="dw-warn">≈ Approximate here: use the DXF for exact values.</span>}
+      {active.snapLimited && <span className="dw-warn">Very large drawing: snapping covers only part of it.</span>}
+      <span className="dw-warn">Reference only: use the drawing’s dimensions.</span>
+    </>
+  );
+
+  const recordList = done => records.map(record => (
+    <div key={record.id} className="dw-layer">
+      {button(record.name, () => { openRecord(record); done(); }, { className: 'dw-saved' })}
+    </div>
+  ));
+
+  const notesBody = () => (canManage ? (
+    <textarea aria-label="Notes for everyone" value={active.notes} maxLength={4000}
+      placeholder="Shown to everyone who opens this drawing. Press Publish."
+      onChange={e => update(activeId, () => ({ notes: e.target.value, edited: true }))} />
+  ) : <p>{active.notes || 'No notes on this drawing.'}</p>);
+
+  const layerList = () => active.layers.map(l => (
+    <div key={l.name} className="dw-layer">
+      <label>
+        <input type="checkbox" checked={l.visible} onChange={e => setLayers(x => (x.name === l.name ? e.target.checked : x.visible))} />
+        {l.color != null && <i style={{ background: `#${(l.color & 0xffffff).toString(16).padStart(6, '0')}` }} />}
+        {l.displayName || l.name}
+      </label>
+      {button('Only', () => setLayers(x => x.name === l.name), { 'aria-label': `Show only ${l.displayName || l.name}` })}
+    </div>
+  ));
+
+  const tabStrip = () => (
+    <div className="dw-tabs" role="tablist">
+      {docs.map(d => (
+        <span key={d.id} className={`dw-tab${d.id === activeId ? ' on' : ''}`}>
+          <button type="button" role="tab" aria-selected={d.id === activeId} onClick={() => activate(d.id)}>
+            {d.name}{hasUnsaved(d) ? ' •' : ''}
+          </button>
+          <button type="button" aria-label={`Close ${d.name}`} onClick={() => close(d.id)}>×</button>
+        </span>
+      ))}
+    </div>
+  );
+
+  const sheetTitle = { more: 'More', layers: 'Layers', notes: 'Notes', list: 'Drawings' }[sheet];
+  const sheetBody = () => {
+    if (sheet === 'list') return recordList(() => setSheet(''));
+    if (!active) return <p>No drawing is open.</p>;
+    if (sheet === 'notes') return <div className="dw-sheet-notes">{notesBody()}</div>;
+    if (sheet === 'layers') return (
+      <>
+        <div className="dw-group">{button('All on', () => setLayers(() => true))}{button('All off', () => setLayers(() => false))}</div>
+        {layerList()}
+      </>
+    );
+    return (
+      <>
+        {docs.length > 1 && tabStrip()}
+        <div className="dw-tiles">
+          {records.length > 1 && command('saved', 'List', () => setSheet('list'))}
+          {command('text', 'Notes', () => setSheet('notes'))}
+          {command('text', 'Select text', () => { setTool('text'); setMeasuring(false); setSheet(''); }, { 'aria-pressed': tool === 'text', disabled: !toolFits('text', active) })}
+          {command('rotate', 'Rotate', () => pane()?.rotate(), { disabled: active.kind === 'dxf' })}
+          {command('zoomOut', 'Zoom out', () => zoom(-1))}
+          {command('zoomIn', 'Zoom in', () => zoom(1))}
+          {command(background === 'dark' ? 'light' : 'dark', background === 'dark' ? 'Light' : 'Dark',
+            () => setBackground(b => (b === 'dark' ? 'light' : 'dark')))}
+          {command('one', 'Single', () => setLayout(1), { 'aria-pressed': layout === 1 })}
+          {command('two', 'Two', () => setLayout(2), { 'aria-pressed': layout === 2 })}
+          {command('full', 'Full screen', toggleFull)}
+          {canManage && (
+            <a className="dw-btn dw-cmd" href={active.url} download={active.name} aria-label="Download">
+              <Icon name="download" /><span>Download</span>
+            </a>
+          )}
+        </div>
+        <div className="dw-sheet-row">{speedControl()}{unitControls()}{pageControls()}</div>
+        <div className="dw-sheet-row">{warnings()}</div>
+      </>
+    );
+  };
 
   return (
-    <div ref={rootRef} className="dw-root">
-      <div className="dw-bar">
+    <div ref={rootRef} className={`dw-root${phone ? ' dw-phone' : ''}${phone && bare ? ' dw-bare' : ''}`}>
+      {!phone && <div className="dw-bar">
         {group('Drawings', (
           <>
-            {onBack && command('back', 'Back', () => { if (discardOk(docs)) onBack(); })}
+            {onBack && command('back', 'Back', leave)}
             {records.length > 1 && command('saved', 'List', () => setShowList(v => !v), { 'aria-pressed': showList })}
             {command('text', 'Notes', () => setShowNotes(v => !v), { 'aria-pressed': showNotes, disabled: !active })}
             {canManage && active && (
@@ -252,11 +399,7 @@ export default function DrawingWorkspace({
             {command('zoomOut', 'Out', () => zoom(-1), { disabled: !active, title: 'Zoom out (-)' })}
             {command('zoomIn', 'In', () => zoom(1), { disabled: !active, title: 'Zoom in (+)' })}
             {command('fit', 'Fit', () => pane()?.fit(), { disabled: !active, title: 'Fit to screen (0)' })}
-            <label className="dw-speed">
-              Speed <output>{speed}×</output>
-              <input type="range" aria-label="Zoom speed" min="0.25" max="10" step="0.25" value={speed}
-                onChange={e => setSpeed(Number(e.target.value))} />
-            </label>
+            {speedControl()}
           </>
         ))}
         {group('View', (
@@ -271,60 +414,26 @@ export default function DrawingWorkspace({
             {command('four', 'Four', () => setLayout(4), { 'aria-pressed': layout === 4 })}
           </>
         ))}
-        {group('Measure', (
-          <>
-            {MEASURE_TOOLS.filter(([id]) => id !== 'calibrate' || canCalibrate).map(([id, label]) => (
-              command(id, label, () => setTool(id), { 'aria-pressed': tool === id, disabled: !toolFits(id, active) })
-            ))}
-            {command('ortho', 'Ortho', () => setOrtho(o => !o), { 'aria-pressed': ortho, title: 'Horizontal and vertical only (O or F8)' })}
-            {command('snap', 'Snap', () => setSnapping(s => !s), { 'aria-pressed': snapping, disabled: active?.kind !== 'dxf', title: 'Snap to ends, centres and crossings (DXF)' })}
-            {command('undo', 'Undo', () => update(activeId, d => ({ measurements: d.measurements.slice(0, -1) })), { disabled: !active?.measurements.length })}
-            {command('clear', 'Clear', () => update(activeId, () => ({ measurements: [] })), { disabled: !active?.measurements.length })}
-            {command('save', unsaved ? saveName : `${saveName}ed ✓`.replace('Saveed', 'Saved'), save, { disabled: !unsaved, title: `${saveName} (Ctrl+S)`, className: unsaved ? 'primary' : '' })}
-          </>
-        ))}
-      </div>
+        {group('Measure', measureCommands())}
+      </div>}
 
-      {docs.length > 0 && (
-        <div className="dw-tabs" role="tablist">
-          {docs.map(d => (
-            <span key={d.id} className={`dw-tab${d.id === activeId ? ' on' : ''}`}>
-              <button type="button" role="tab" aria-selected={d.id === activeId} onClick={() => activate(d.id)}>
-                {d.name}{hasUnsaved(d) ? ' •' : ''}
-              </button>
-              <button type="button" aria-label={`Close ${d.name}`} onClick={() => close(d.id)}>×</button>
-            </span>
-          ))}
+      {phone && !bare && (
+        <div className="dw-top">
+          {onBack && <button type="button" className="dw-round" aria-label="Back" onClick={leave}><Icon name="back" /></button>}
+          <button type="button" className="dw-title" onClick={() => toggleSheet(records.length > 1 ? 'list' : 'more')}>
+            {active ? `${active.name}${unsaved ? ' •' : ''}` : 'Drawings'}
+          </button>
+          {pageControls()}
         </div>
       )}
 
-      {active && (
+      {!phone && docs.length > 0 && tabStrip()}
+
+      {!phone && active && (
         <div className="dw-info">
-          <label>Show measurements in{' '}
-            <select value={unit} onChange={e => setUnit(e.target.value)}>
-              {UNIT_CHOICES.map(u => <option key={u}>{u}</option>)}
-            </select>
-          </label>
-          {active.kind === 'dxf' && (
-            <label>This file was drawn in{' '}
-              <select value={active.fileUnit} onChange={e => update(activeId, () => ({ fileUnit: e.target.value, unitChanged: true }))}>
-                <option value="">not stated</option>
-                {UNIT_CHOICES.map(u => <option key={u}>{u}</option>)}
-              </select>
-            </label>
-          )}
-          {active.kind === 'pdf' && active.pages > 1 && (
-            <span className="dw-group">
-              {button('‹', () => update(activeId, d => ({ page: d.page - 1 })), { disabled: active.page <= 1, 'aria-label': 'Previous page' })}
-              <span>Page {active.page} of {active.pages}</span>
-              {button('›', () => update(activeId, d => ({ page: d.page + 1 })), { disabled: active.page >= active.pages, 'aria-label': 'Next page' })}
-            </span>
-          )}
-          {active.kind === 'dxf'
-            ? <span className="dw-warn">No dashed lines or leaders in DXF: check the PDF.</span>
-            : <span className="dw-warn">≈ Approximate here: use the DXF for exact values.</span>}
-          {active.snapLimited && <span className="dw-warn">Very large drawing: snapping covers only part of it.</span>}
-          <span className="dw-warn">Reference only: use the drawing’s dimensions.</span>
+          {unitControls()}
+          {pageControls()}
+          {warnings()}
         </div>
       )}
       {notice && <div className="dw-notice" role="alert">{notice} {button('Dismiss', () => setNotice(''))}</div>}
@@ -333,7 +442,7 @@ export default function DrawingWorkspace({
         {/* Floats over the drawing, so picking a tool never moves it. */}
         {active && HINTS[tool] && <div className="dw-hint">{HINTS[tool]}{ortho && tool !== 'radius' && tool !== 'text' ? ' Ortho is on.' : ''}</div>}
         {!docs.length && <div className="dw-empty"><p>{records.length ? 'Opening…' : 'No drawing to show.'}</p></div>}
-        <div className={`dw-grid n${Math.min(layout, Math.max(1, shownCount))}`}>
+        <div className={`dw-grid n${Math.min(layout, Math.max(1, shownCount))}`} {...tapHandlers}>
           {/* A drawing loads when first shown (a DXF needs a visible box to size
               itself) and then stays mounted, so switching tabs keeps its view. */}
           {docs.map(d => (
@@ -356,46 +465,52 @@ export default function DrawingWorkspace({
             </section>
           ))}
         </div>
-        {showList && (
+        {!phone && showList && (
           <aside className="dw-layers" aria-label="Drawings at this station">
             <div>{button('×', () => setShowList(false), { 'aria-label': 'Close list' })}</div>
-            {records.map(record => (
-              <div key={record.id} className="dw-layer">
-                {button(record.name, () => { openRecord(record); setShowList(false); }, { className: 'dw-saved' })}
-              </div>
-            ))}
+            {recordList(() => setShowList(false))}
           </aside>
         )}
-        {showNotes && active && (canManage || active.notes) && (
+        {!phone && showNotes && active && (canManage || active.notes) && (
           <aside className="dw-notes" aria-label="Notes">
             <strong>Notes</strong>
-            {canManage ? (
-              <textarea aria-label="Notes for everyone" value={active.notes} maxLength={4000}
-                placeholder="Shown to everyone who opens this drawing. Press Publish."
-                onChange={e => update(activeId, () => ({ notes: e.target.value, edited: true }))} />
-            ) : <p>{active.notes}</p>}
+            {notesBody()}
           </aside>
         )}
-        {showLayers && active?.layers.length > 0 && (
+        {!phone && showLayers && active?.layers.length > 0 && (
           <aside className="dw-layers" aria-label="Layers">
             <div>
               {button('All on', () => setLayers(() => true))}
               {button('All off', () => setLayers(() => false))}
               {button('×', () => setShowLayers(false), { 'aria-label': 'Close layers' })}
             </div>
-            {active.layers.map(l => (
-              <div key={l.name} className="dw-layer">
-                <label>
-                  <input type="checkbox" checked={l.visible} onChange={e => setLayers(x => (x.name === l.name ? e.target.checked : x.visible))} />
-                  {l.color != null && <i style={{ background: `#${(l.color & 0xffffff).toString(16).padStart(6, '0')}` }} />}
-                  {l.displayName || l.name}
-                </label>
-                {button('Only', () => setLayers(x => x.name === l.name), { 'aria-label': `Show only ${l.displayName || l.name}` })}
-              </div>
-            ))}
+            {layerList()}
           </aside>
         )}
       </div>
+
+      {phone && sheet && (
+        <>
+          <div className="dw-scrim" onClick={() => setSheet('')} />
+          <div className="dw-sheet" role="dialog" aria-label={sheetTitle}>
+            <header><strong>{sheetTitle}</strong>{button('×', () => setSheet(''), { 'aria-label': 'Close' })}</header>
+            {sheetBody()}
+          </div>
+        </>
+      )}
+
+      {phone && !bare && (
+        <div className="dw-foot">
+          {measuring && !sheet && <div className="dw-strip" role="toolbar" aria-label="Measuring tools">{measureCommands()}</div>}
+          <div className="dw-dock" role="toolbar" aria-label="Drawing tools">
+            {command('pan', 'Pan', pickPan, { 'aria-pressed': tool === 'pan' && !measuring })}
+            {command('distance', 'Measure', toggleMeasure, { 'aria-pressed': measuring, disabled: !active })}
+            {command('fit', 'Fit', () => pane()?.fit(), { disabled: !active })}
+            {command('layers', 'Layers', () => toggleSheet('layers'), { disabled: !active?.layers.length, 'aria-pressed': sheet === 'layers' })}
+            {command('more', 'More', () => toggleSheet('more'), { 'aria-pressed': sheet === 'more' })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
