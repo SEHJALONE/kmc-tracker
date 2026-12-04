@@ -187,20 +187,17 @@ function doPost(e) {
 
     // ── NCR Register (src/hooks/useNCRData.js sends action as a top-level
     // form param, same style as catalog/access actions) ───────────────────────
-    if (e && e.parameter && e.parameter.action === "saveNCR") {
-      return saveNCR_(e.parameter.payload);
-    }
-    if (e && e.parameter && e.parameter.action === "updateNCR") {
-      return updateNCR_(e.parameter.payload);
+    if (e && e.parameter && (e.parameter.action === "saveNCR" || e.parameter.action === "updateNCR")) {
+      const ncr = parsedOrEmpty_(e.parameter.payload);
+      return saveGate_(e.parameter.action, e.parameter.session || ncr.session, ncr.ncrId)
+        || (e.parameter.action === "saveNCR" ? saveNCR_(e.parameter.payload) : updateNCR_(e.parameter.payload));
     }
 
     // ── Station consumables (src/hooks/useStationConsumables.js) — plain form
     // params, no payload, so an older deployment rejects them harmlessly ────
-    if (e && e.parameter && e.parameter.action === "addStationConsumable") {
-      return addStationConsumable_(e.parameter);
-    }
-    if (e && e.parameter && e.parameter.action === "deleteStationConsumable") {
-      return deleteStationConsumable_(e.parameter);
+    if (e && e.parameter && (e.parameter.action === "addStationConsumable" || e.parameter.action === "deleteStationConsumable")) {
+      return saveGate_(e.parameter.action, e.parameter.session, e.parameter.code)
+        || (e.parameter.action === "addStationConsumable" ? addStationConsumable_(e.parameter) : deleteStationConsumable_(e.parameter));
     }
 
     // Every other write (MOC, Handover, and future modules) sends its action
@@ -208,17 +205,13 @@ function doPost(e) {
     // once and route on it before assuming this is a travel-card submission.
     const data = JSON.parse(e.parameter.payload);
 
-    if (data && data.action === "saveMOC")        return saveMOC_(data);
-    if (data && data.action === "updateMOC")      return updateMOC_(data);
-    if (data && data.action === "saveHandover")   return saveHandover_(data);
-    if (data && data.action === "updateHandover") return updateHandover_(data);
-
-    // ── Machine Cost Database (Cost Estimation module) ──────────────────────
-    if (data && data.action === "saveMachine")      return saveMachine_(data);
-    if (data && data.action === "updateMachine")    return updateMachine_(data);
-    if (data && data.action === "saveMachineRate")  return saveMachineRate_(data);
-    if (data && data.action === "saveStaffRate")    return saveStaffRate_(data);
-    if (data && data.action === "saveEnergyRate")   return saveEnergyRate_(data);
+    // The sign-in travels beside the payload (or inside it) and is never filed.
+    const session = e.parameter.session || (data && data.session);
+    const writer = data && payloadWriter_(data.action);
+    if (writer) {
+      delete data.session;
+      return saveGate_(data.action, session, data.id || data.recordId) || writer(data);
+    }
 
     // ── Submission edits — both a general user editing their own pending
     // card (requireStillPending + _fullEdit, rewrites activities/resources/
@@ -226,14 +219,8 @@ function doPost(e) {
     // patches reviewer/approvalStatus/reviewDate/reviewComments) go through
     // the same action. See updateSubmission_ below.
     if (data && data.action === "updateSubmission") {
-      return updateSubmission_(data, verifySession_((e && e.parameter && e.parameter.session) || data.session));
+      return updateSubmission_(data, verifySession_(session));
     }
-
-    // ── Daily Activities Log (Bus Sightings) — supervisor's own independent
-    // record of "bus X was at station Y on day Z", deliberately NOT derived
-    // from Travel Card data, so it can be used to cross-check it.
-    if (data && data.action === "saveBusSighting")   return saveBusSighting_(data);
-    if (data && data.action === "deleteBusSighting") return deleteBusSighting_(data);
 
     // Only a real Travel Card may reach the writer below. Anything else (an
     // action this script does not know, such as an email action sent to an
@@ -247,6 +234,9 @@ function doPost(e) {
     }
 
     // ── Travel-card submission (existing, default) ────────────────────────────
+    delete data.session;
+    const refused = saveGate_("card", session, cardRecordId_(data.recordId));
+    if (refused) return refused;
     const ss        = SpreadsheetApp.openById(TRACKER_SHEET_ID);
     const trackerSs = SpreadsheetApp.openById(TRACKER_SHEET_ID);
     // The site makes the record id (so a card can be reopened for editing the
@@ -1472,6 +1462,63 @@ function checkSession_(params) {
   const u = s && userRecord_(s.username);
   if (!u) return response({ status: "error", message: "unauthorized" });
   return response({ status: "ok", user: { username: u.username, role: u.role, roles: u.roles, landing: u.landing } });
+}
+// ── Who may save ─────────────────────────────────────────────────────────────
+// Every save is noted in the private "save_log" tab: when, who, what. Sign-in
+// is only demanded once the switch is on (requireSignInForSaves).
+const SAVE_LOG_TAB = "save_log";
+const SAVE_LOG_HEADERS = ["timestamp", "username", "kind", "record_id"];
+const SAVE_LOG_KEEP = 5000;
+const SIGHTING_ROLES = ["supervisor", "manager", "director", "systemadmin", "useradmin"];
+// Kinds not listed here are open to any signed-in account.
+function maySave_(kind, s) {
+  if (/BusSighting$/.test(kind)) return SIGHTING_ROLES.indexOf(s.role) > -1;
+  if (/^(saveMachine|updateMachine|saveMachineRate|saveStaffRate|saveEnergyRate)$/.test(kind)) {
+    if (s.role === "systemadmin" || s.role === "cee") return true;
+    const u = userRecord_(s.username);
+    return !!u && u.roles.indexOf("cee") > -1;
+  }
+  return true;
+}
+// null when the save may go ahead, otherwise the refusal to send back.
+function saveGate_(kind, session, recordId) {
+  const s = verifySession_(session);
+  if (PropertiesService.getScriptProperties().getProperty("require_signed_saves") === "1") {
+    if (!s) return response({ status: "error", message: "unauthorized" });
+    if (!maySave_(kind, s)) return response({ status: "error", message: "not-allowed" });
+  }
+  noteSave_(s ? s.username : "", kind, recordId);
+  return null;
+}
+function noteSave_(username, kind, recordId) {
+  try {
+    // The id comes from the request, so nothing that could start a formula survives.
+    const id = String(recordId || "").replace(/[^A-Za-z0-9_.: -]/g, "").replace(/^[^A-Za-z0-9]+/, "").slice(0, 80);
+    const sh = getOrCreate(privateSs_(), SAVE_LOG_TAB, SAVE_LOG_HEADERS);
+    sh.appendRow([new Date().toISOString(), username, kind, id]);
+    while (sh.getLastRow() > SAVE_LOG_KEEP + 1) sh.deleteRow(2);
+  } catch (err) { Logger.log("save_log: " + err); }   // never blocks a save
+}
+function payloadWriter_(action) {
+  const writers = {
+    saveMOC: saveMOC_, updateMOC: updateMOC_, saveHandover: saveHandover_, updateHandover: updateHandover_,
+    saveMachine: saveMachine_, updateMachine: updateMachine_, saveMachineRate: saveMachineRate_,
+    saveStaffRate: saveStaffRate_, saveEnergyRate: saveEnergyRate_,
+    saveBusSighting: saveBusSighting_, deleteBusSighting: deleteBusSighting_,
+  };
+  return Object.prototype.hasOwnProperty.call(writers, action) ? writers[action] : null;
+}
+function parsedOrEmpty_(text) {
+  try { return JSON.parse(text) || {}; } catch (err) { return {}; }
+}
+// Run from the editor once everyone is on the site that sends its sign-in.
+function requireSignInForSaves() {
+  PropertiesService.getScriptProperties().setProperty("require_signed_saves", "1");
+  Logger.log("Saves now need a sign-in. allowUnsignedSaves() undoes this.");
+}
+function allowUnsignedSaves() {
+  PropertiesService.getScriptProperties().deleteProperty("require_signed_saves");
+  Logger.log("Unsigned saves are accepted again.");
 }
 function legacyTokenEnabled_() {
   return PropertiesService.getScriptProperties().getProperty("legacy_token_off") !== "1";
