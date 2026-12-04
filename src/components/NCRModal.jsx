@@ -209,8 +209,8 @@ export default function NCRModal({ mode = 'new', prefill = {}, ncr = null, role 
       }
       setSaved(true);
       if (onSaved) onSaved();
-    } catch {
-      setErrMsg('Could not save. Check your connection and try again.');
+    } catch (e) {
+      setErrMsg(e.message || 'Could not save. Check your connection and try again.');
     } finally {
       setBusy(false);
     }

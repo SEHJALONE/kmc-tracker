@@ -1,9 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { fetchTracker } from '../data/trackerSheet';
+import { saveOrThrow } from '../data/save';
 
-
-export const SHEETS_URL =
-  'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
 
 const REFRESH_INTERVAL = 2 * 60 * 1000;
 
@@ -129,14 +127,12 @@ export function useHandoverData() {
   }, [handovers]);
 
   const postHandover = useCallback(async (data) => {
-    const body = new URLSearchParams({ payload: JSON.stringify({ action: 'saveHandover', ...data }) });
-    await fetch(SHEETS_URL, { method: 'POST', mode: 'no-cors', body });
+    await saveOrThrow({ payload: JSON.stringify({ action: 'saveHandover', ...data }) });
     setTimeout(fetchData, 3000);
   }, [fetchData]);
 
   const acknowledgeHandover = useCallback(async (data) => {
-    const body = new URLSearchParams({ payload: JSON.stringify({ action: 'updateHandover', ...data }) });
-    await fetch(SHEETS_URL, { method: 'POST', mode: 'no-cors', body });
+    await saveOrThrow({ payload: JSON.stringify({ action: 'updateHandover', ...data }) });
     setTimeout(fetchData, 3000);
   }, [fetchData]);
 

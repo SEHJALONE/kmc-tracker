@@ -111,6 +111,18 @@ describe('who may save', () => {
     expect(env.rows('submissions').length).toBe(2);
   });
 
+  it('checks for a resent card and writes it under one lock, so two sends cannot both file it', async () => {
+    let held = 0, wroteHeld = null;
+    env.sandbox.LockService = { getScriptLock: () => ({ waitLock() { held += 1; }, releaseLock() { held -= 1; } }) };
+    await env.call({ ...SAVES.card });
+    const sheet = env.sheets.tracker.getSheetByName('submissions');
+    const write = sheet.getRange.bind(sheet);
+    sheet.getRange = (...a) => { wroteHeld = held; return write(...a); };
+    await env.call({ payload: JSON.stringify({ ...CARD, recordId: ID.replace('0f', '1f') }) });
+    expect(wroteHeld).toBeGreaterThan(0);
+    expect(held).toBe(0);
+  });
+
   it('does not note requests it does not recognise', async () => {
     expect((await env.call(viaPayload('somethingNew', {}))).message).toBe('unknown-action');
     expect(log(env)).toEqual([]);

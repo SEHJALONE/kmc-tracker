@@ -102,6 +102,9 @@ function Panel({ C, title, children }) {
     </div>
   );
 }
+function SaveError({ C, text }) {
+  return text ? <div role="alert" style={{ color: C.R, fontSize: 12, fontWeight: 600, marginBottom: 10 }}>{text}</div> : null;
+}
 function inputStyle(C) {
   return { background: C.inpBg, border: `1px solid ${C.inpBor}`, color: C.text, borderRadius: 5, padding: '7px 9px', fontSize: 12, fontFamily: fm, outline: 'none' };
 }
@@ -132,6 +135,7 @@ function MachinesTab({ C, data, stationGroups, username }) {
   const [machineName, setMachineName] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(null); // machine id being edited
+  const [saveError, setSaveError] = useState('');
 
   const stationMachines = useMemo(
     () => data.machines.filter(m => m.stationCode === stationCode && m.active),
@@ -145,28 +149,32 @@ function MachinesTab({ C, data, stationGroups, username }) {
   async function addMachine() {
     if (!stationCode) return alert('Select a station.');
     if (!machineName.trim()) return alert('Enter a machine name.');
-    setBusy(true);
+    setBusy(true); setSaveError('');
     try {
       await data.postMachine({ stationCode, activity: activity.trim(), machineName: machineName.trim(), createdBy: username });
       setMachineName('');
-    } finally { setBusy(false); }
+    } catch (e) { setSaveError(e.message); }
+    finally { setBusy(false); }
   }
 
   async function saveEdit(m, fields) {
-    setBusy(true);
-    try { await data.updateMachine({ id: m.id, ...fields }); }
-    finally { setBusy(false); setEditing(null); }
+    setBusy(true); setSaveError('');
+    try { await data.updateMachine({ id: m.id, ...fields }); setEditing(null); }
+    catch (e) { setSaveError(e.message); }   // the row stays open as typed
+    finally { setBusy(false); }
   }
 
   async function archive(m) {
     if (!window.confirm(`Archive "${m.machineName}"? It stays in cost history, just hidden from new entry.`)) return;
-    setBusy(true);
+    setBusy(true); setSaveError('');
     try { await data.archiveMachine(m.id); }
+    catch (e) { setSaveError(e.message); }
     finally { setBusy(false); }
   }
 
   return (
     <>
+      <SaveError C={C} text={saveError} />
       <Panel C={C} title="Register a machine">
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <div>
@@ -265,6 +273,7 @@ function MachineRateForm({ C, data, username }) {
   const [validFrom, setValidFrom] = useState(today());
   const [validTo, setValidTo] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const machine = data.activeMachines.find(m => m.id === machineId);
   const history = useMemo(
@@ -275,15 +284,17 @@ function MachineRateForm({ C, data, username }) {
   async function save() {
     if (!machineId) return alert('Select a machine.');
     if (!rate || Number(rate) <= 0) return alert('Enter a rate greater than 0.');
-    setBusy(true);
+    setBusy(true); setSaveError('');
     try {
       await data.postMachineRate({ machineId, rate: Number(rate), validFrom, validTo: validTo || '', createdBy: username });
       setRate('');
-    } finally { setBusy(false); }
+    } catch (e) { setSaveError(e.message); }
+    finally { setBusy(false); }
   }
 
   return (
     <Panel C={C} title="Machine Hourly Rate">
+      <SaveError C={C} text={saveError} />
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 14 }}>
         <div>
           <div style={{ fontSize: 10, color: C.dim, marginBottom: 4 }}>Machine</div>
@@ -332,20 +343,23 @@ function GlobalRateForm({ C, title, unit, history, onSave }) {
   const [validFrom, setValidFrom] = useState(today());
   const [validTo, setValidTo] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const sorted = useMemo(() => [...history].sort((a, b) => (a.validFrom < b.validFrom ? 1 : -1)), [history]);
 
   async function save() {
     if (!rate || Number(rate) <= 0) return alert('Enter a rate greater than 0.');
-    setBusy(true);
+    setBusy(true); setSaveError('');
     try {
       await onSave({ rate: Number(rate), validFrom, validTo: validTo || '' });
       setRate('');
-    } finally { setBusy(false); }
+    } catch (e) { setSaveError(e.message); }
+    finally { setBusy(false); }
   }
 
   return (
     <Panel C={C} title={`${title} (${unit})`}>
+      <SaveError C={C} text={saveError} />
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 14 }}>
         <div>
           <div style={{ fontSize: 10, color: C.dim, marginBottom: 4 }}>Rate ({unit})</div>

@@ -37,6 +37,24 @@ async function post(action, payload) {
   }
 }
 
+const changed = new Set();   // screens showing the task list
+
+// Closes a task from outside the Travel Card screen (a card that waited on the
+// device has now been filed). The usual sync sends it again if this push fails.
+export function closeStoredTask(username, id) {
+  const at = new Date().toISOString();
+  const tasks = load(username).map(t => (t.id === id && t.status === 'open' ? { ...t, status: 'closed', closedAt: at, updatedAt: at, synced: false } : t));
+  save(username, tasks);
+  changed.forEach(fn => fn());
+  const task = tasks.find(t => t.id === id);
+  if (!task || task.synced !== false) return;
+  post('saveTravelTask', task).then(r => {
+    if (!r.ok) return;
+    save(username, load(username).map(t => (t.id === id ? { ...t, synced: true } : t)));
+    changed.forEach(fn => fn());
+  });
+}
+
 // Newer edit wins; a local task the server has never seen is kept (to retry).
 export function mergeTasks(local, remote) {
   const byId = new Map(remote.map(t => [t.id, { ...t, synced: true }]));
@@ -76,6 +94,12 @@ export function useTravelTasks(username) {
   }, [commit, push]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    const reread = () => { latest.current = load(username); setTasks(latest.current); };
+    changed.add(reread);
+    return () => { changed.delete(reread); };
+  }, [username]);
 
   const upsert = useCallback((task) => {
     const stamped = { ...task, updatedAt: new Date().toISOString(), synced: false };

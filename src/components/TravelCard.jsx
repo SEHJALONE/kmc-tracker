@@ -1,5 +1,3 @@
-const SHEETS_URL = "https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec";
-
 const STATION_TIMES_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vQaiOeH78PS8rtCQOTd38jCTioVCQRan3Bg4MJcPbNB87odrcmsL_qA3cEPdAzfTZsP11Dqr1aNA7OY/pub?gid=343120708&single=true&output=csv";
 
@@ -167,6 +165,8 @@ function appendBusLog(vin, sub) {
 
 import { useState, useEffect, useRef } from "react";
 import { downloadStationReport, downloadBusReport } from '../export/travelCardReport';
+import { fileCard } from '../data/cardOutbox';
+import { sessionUser } from '../data/session';
 import { busCardsFor, notifyApprovers, needsApproval, describeCardEmail } from '../utils/cardEmail';
 import { SEED_LINES, SEED_STATIONS, modelFamilyOf, sameStationCode, lookupStation } from '../data/stations';
 import { manpowerFor } from '../data/manpowerAllocation';
@@ -518,6 +518,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // PIN for adding my signature when I file a card as approved. Never saved.
   const [signPin, setSignPin] = useState("");
   const [signedTick, setSignedTick] = useState(0);
+  const [consError, setConsError] = useState("");   // station consumable not saved
   const mySignature = useMySignature(role);
 
   // Done
@@ -1051,16 +1052,17 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     LS.set("kmc_pending_reviews", [...pending, { ...sub, id: Date.now().toString() }]);
 
     setGsStatus("Saving to production records…");
-    try {
-      const body = new URLSearchParams({ payload: JSON.stringify(sub) });
-      await fetch(SHEETS_URL, { method: "POST", mode: "no-cors", body });
-      setGsStatus("Submitted. Awaiting supervisor review.");
-      if (onSubmitSuccess) onSubmitSuccess();
-      afterFiled(sub);
-    } catch {
-      setGsStatus("Could not reach Google Sheets. Download your record below.");
-    }
+    const r = await send(sub);
+    if (!r.ok) { setGsStatus(notSaved(r)); return; }
+    setGsStatus("Submitted. Awaiting supervisor review.");
+    if (onSubmitSuccess) onSubmitSuccess();
+    afterFiled(sub);
   }
+
+  // The card waits on this device until the server says it is on file.
+  const send = sub => fileCard(sub, sessionUser() || myUsername, taskPrefill?.taskId ? { taskId: taskPrefill.taskId } : {});
+  const notSaved = r => `${r.error} ${!r.kept ? "Download it now: this device cannot keep a copy."
+    : r.retry ? "The card is kept on this device and will be sent again." : "The card is kept on this device."}`;
 
   function togM(m) {
     setSelMs(prev => prev.includes(m) ? prev.filter(x => x !== m) : [...prev, m]);
@@ -1139,24 +1141,18 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     appendBusLog(vin, sub);
 
     setGsStatus("Saving to Google Sheets…");
-    try {
-      // URLSearchParams is a CORS-safelisted body type — works with no-cors.
-      // Content-Type: application/json is NOT safelisted and gets silently dropped
-      // by the browser, so we send the payload as a form field instead.
-      const body = new URLSearchParams({ payload: JSON.stringify(sub) });
-      await fetch(SHEETS_URL, { method: "POST", mode: "no-cors", body });
-      setGsStatus("Saved to production records.");
-      if (onSubmitSuccess) onSubmitSuccess();
-      afterFiled(sub);
-      // The signature is a separate, signed-in request once the card is on file.
-      if (pin) {
-        const signed = await signCard(sub.recordId, pin);
-        setGsStatus(signed.ok ? "Saved to production records, with your signature."
-          : `Saved to production records, without your signature: ${signatureErrorText(signed.error)}`);
-        setSignedTick(n => n + 1);
-      }
-    } catch {
-      setGsStatus("Could not reach Google Sheets. Download the record below.");
+    const r = await send(sub);
+    // The PIN is not kept with a waiting card, so it is signed once on file.
+    if (!r.ok) { setGsStatus(`${notSaved(r)}${pin ? " Sign it once it has been sent." : ""}`); return; }
+    setGsStatus("Saved to production records.");
+    if (onSubmitSuccess) onSubmitSuccess();
+    afterFiled(sub);
+    // The signature is a separate, signed-in request once the card is on file.
+    if (pin) {
+      const signed = await signCard(sub.recordId, pin);
+      setGsStatus(signed.ok ? "Saved to production records, with your signature."
+        : `Saved to production records, without your signature: ${signatureErrorText(signed.error)}`);
+      setSignedTick(n => n + 1);
     }
   }
 
@@ -1545,10 +1541,12 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
                   ? otherRes.map(r => r.name.toLowerCase() === name.toLowerCase() ? { ...r, qty: otherResQty || r.qty } : r)
                   : [...otherRes, { name, qty: otherResQty || "" }];
                 setOtherRes(next); saveOtherResMemory(next, curCode);
-                stationCons.add(curCode, name, currentUserName || "");
+                setConsError("");
+                stationCons.add(curCode, name, currentUserName || "").then(r => { if (!r.ok) setConsError(`Added to this card only. ${r.error}`); });
                 setOtherResName(""); setOtherResQty("");
               }}>+ ADD</button>
             </div>
+            {consError && <div role="alert" style={{ fontSize: 11, color: AM, fontWeight: 600, margin: "6px 0 2px" }}>{consError}</div>}
             {otherRes.length > 0 && <div style={{ fontSize: 11, color: T.dim, margin: "4px 0 2px" }}>Added at this station - stays for every fill-in here until removed with ×. Leave the quantity empty if not used this time.</div>}
             {otherRes.map((r, i) => <div key={r.name} className="tc-res-row" style={{ ...css.resRow, borderBottom: "none" }}>
               <div style={css.resName}>{r.name}</div>
@@ -1560,7 +1558,8 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
                   onClick={() => {
                     if (!confirm(`Remove "${r.name}" from ${curCode} for everyone?`)) return;
                     const next = otherRes.filter((_, j) => j !== i); setOtherRes(next); saveOtherResMemory(next, curCode);
-                    stationCons.remove(curCode, r.name);
+                    setConsError("");
+                    stationCons.remove(curCode, r.name).then(res => { if (!res.ok) setConsError(`Removed from this card only. ${res.error}`); });
                   }}>×</button>
               </div>
             </div>)}

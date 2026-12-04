@@ -28,12 +28,18 @@ export function setSession(token, remember) {
 // listen here. Both return the way to stop listening.
 const signInListeners = new Set();
 const expiryListeners = new Set();
+const signOutListeners = new Set();
 const listen = (set, fn) => { set.add(fn); return () => set.delete(fn); };
 export const onSignIn = fn => listen(signInListeners, fn);
+export const onSignOut = fn => listen(signOutListeners, fn);
 // A session that ran out, as opposed to someone signing out.
 export const onExpired = fn => listen(expiryListeners, fn);
 
 // The role named in the current session (the server checks it on each request).
+export function sessionUser() {
+  const token = getSession();
+  return (token && decode(token)?.u) || '';
+}
 export function sessionRole() {
   const token = getSession();
   return (token && decode(token)?.r) || '';
@@ -41,6 +47,7 @@ export function sessionRole() {
 
 export function clearSession() {
   try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch { /* ignore */ }
+  signOutListeners.forEach(fn => fn());
 }
 
 // The current token, or null if there is none or it has expired.

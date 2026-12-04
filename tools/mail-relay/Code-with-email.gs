@@ -239,25 +239,29 @@ function doPost(e) {
     if (refused) return refused;
     const ss        = SpreadsheetApp.openById(TRACKER_SHEET_ID);
     const trackerSs = SpreadsheetApp.openById(TRACKER_SHEET_ID);
-    // The site makes the record id (so a card can be reopened for editing the
-    // moment it is filed). A resend of a card already on file is not filed twice.
-    const clientId  = cardRecordId_(data.recordId);
-    if (clientId && submissionExists_(ss, clientId)) return response({ status: "ok", id: clientId, duplicate: true });
-    const id        = clientId || Utilities.getUuid();
-
     ensureLegacyRepair_(); // one-time: label/move columns older versions left unlabelled
-    writeSubmission(ss, data, id);
-    writeActivities(ss, data, id);
-    writeResources(ss, data, id);
-    if (downtimeOf_(data).has) {
-      writeOverrun(ss, data, id);
-      writeOverrunCauses(ss, data, id);
-    }
-    writeOperators(ss, data, id);
-    writeProjects(ss, data);
-    writeTrackerLog(trackerSs, data, id);
+    // The site makes the record id (so a card can be reopened for editing the
+    // moment it is filed). A resend of a card already on file is not filed twice:
+    // checked and written under one lock, as a resend can arrive mid-write.
+    const lock = LockService.getScriptLock(); lock.waitLock(30000);
+    try {
+      const clientId = cardRecordId_(data.recordId);
+      if (clientId && submissionExists_(ss, clientId)) return response({ status: "ok", id: clientId, duplicate: true });
+      const id       = clientId || Utilities.getUuid();
 
-    return response({ status: "ok", id });
+      writeSubmission(ss, data, id);
+      writeActivities(ss, data, id);
+      writeResources(ss, data, id);
+      if (downtimeOf_(data).has) {
+        writeOverrun(ss, data, id);
+        writeOverrunCauses(ss, data, id);
+      }
+      writeOperators(ss, data, id);
+      writeProjects(ss, data);
+      writeTrackerLog(trackerSs, data, id);
+
+      return response({ status: "ok", id });
+    } finally { lock.releaseLock(); }
   } catch (err) {
     return response({ status: "error", message: err.message });
   }

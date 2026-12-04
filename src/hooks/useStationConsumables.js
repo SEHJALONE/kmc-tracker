@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { CATALOG_WRITE_URL } from '../data/catalogConfig';
+import { postSave } from '../data/save';
 import { fetchTracker } from '../data/trackerSheet';
 
 // Custom consumables someone added at a station ("Other consumable / material")
@@ -48,10 +48,6 @@ export function parseStationConsumables(text) {
 // Plain form fields, deliberately NOT a JSON "payload": an older deployed
 // Apps Script treats any unknown payload POST as a travel-card submission,
 // whereas a POST with no payload just errors harmlessly there.
-function post(params) {
-  return fetch(CATALOG_WRITE_URL, { method: 'POST', mode: 'no-cors', body: new URLSearchParams(params) })
-    .then(() => true, () => false);
-}
 
 export function useStationConsumables() {
   const [byCode, setByCode] = useState({});
@@ -75,20 +71,26 @@ export function useStationConsumables() {
 
   const add = useCallback((code, name, by = '') => {
     const c = normCode(code), n = String(name).trim();
-    if (!c || !n) return Promise.resolve(false);
+    if (!c || !n) return Promise.resolve({ ok: false, error: 'Nothing to add.' });
     setTombstones(prev => { const s = new Set(prev); s.delete(key(c, n)); return s; });
     setByCode(prev => {
       const list = prev[c] || [];
       return list.some(x => x.toLowerCase() === n.toLowerCase()) ? prev : { ...prev, [c]: [...list, n] };
     });
-    return post({ action: 'addStationConsumable', code: c, name: n, by });
+    return postSave({ action: 'addStationConsumable', code: c, name: n, by });
   }, []);
 
   const remove = useCallback((code, name) => {
     const c = normCode(code), n = String(name).trim();
     setTombstones(prev => new Set(prev).add(key(c, n)));
     setByCode(prev => ({ ...prev, [c]: (prev[c] || []).filter(x => x.toLowerCase() !== n.toLowerCase()) }));
-    return post({ action: 'deleteStationConsumable', code: c, name: n });
+    return postSave({ action: 'deleteStationConsumable', code: c, name: n }).then(r => {
+      if (!r.ok) {   // still on the station: show it again
+        setTombstones(prev => { const s = new Set(prev); s.delete(key(c, n)); return s; });
+        setByCode(prev => ((prev[c] || []).some(x => x.toLowerCase() === n.toLowerCase()) ? prev : { ...prev, [c]: [...(prev[c] || []), n] }));
+      }
+      return r;
+    });
   }, []);
 
   return { byCode, namesFor, add, remove, refresh };

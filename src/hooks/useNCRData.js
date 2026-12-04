@@ -1,10 +1,8 @@
 import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { fetchTracker } from '../data/trackerSheet';
+import { saveOrThrow } from '../data/save';
 
-
-export const SHEETS_URL =
-  'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
 
 const REFRESH_INTERVAL = 2 * 60 * 1000; // 2 minutes
 
@@ -136,14 +134,12 @@ export function useNCRData() {
   }, [ncrs]);
 
   const postNCR = useCallback(async (data) => {
-    const body = new URLSearchParams({ action: 'saveNCR', payload: JSON.stringify(data) });
-    await fetch(SHEETS_URL, { method: 'POST', mode: 'no-cors', body });
+    await saveOrThrow({ action: 'saveNCR', payload: JSON.stringify(data) });
     setTimeout(fetchData, 3000);
   }, [fetchData]);
 
   const updateNCR = useCallback(async (data) => {
-    const body = new URLSearchParams({ action: 'updateNCR', payload: JSON.stringify(data) });
-    await fetch(SHEETS_URL, { method: 'POST', mode: 'no-cors', body });
+    await saveOrThrow({ action: 'updateNCR', payload: JSON.stringify(data) });
     setTimeout(fetchData, 3000);
   }, [fetchData]);
 

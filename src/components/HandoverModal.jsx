@@ -109,7 +109,7 @@ export default function HandoverModal({ mode = 'new', handover = null, role = 'u
       });
       setSaved(true);
       if (onSaved) onSaved();
-    } catch { setErrMsg('Could not save. Check connection and try again.'); }
+    } catch (e) { setErrMsg(e.message || 'Could not save. Check connection and try again.'); }
     finally { setBusy(false); }
   }
 
@@ -125,7 +125,7 @@ export default function HandoverModal({ mode = 'new', handover = null, role = 'u
       });
       setSaved(true);
       if (onSaved) onSaved();
-    } catch { setErrMsg('Could not save acknowledgement.'); }
+    } catch (e) { setErrMsg(e.message || 'Could not save acknowledgement.'); }
     finally { setBusy(false); }
   }
 

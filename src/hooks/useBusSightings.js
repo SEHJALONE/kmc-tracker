@@ -1,6 +1,7 @@
 import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback } from 'react';
 import { fetchTracker } from '../data/trackerSheet';
+import { postSave } from '../data/save';
 
 // Daily Activities Log — a supervisor's own, independently-entered record of
 // "bus X was at station Y on day Z, roughly at time T", read live from the
@@ -8,9 +9,6 @@ import { fetchTracker } from '../data/trackerSheet';
 // (which read Travel Card's own submissions) so it can serve as an honest
 // cross-check on Travel Card entries rather than just echoing them back.
 
-
-export const SHEETS_URL =
-  'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
 
 const REFRESH_INTERVAL = 60 * 1000;
 
@@ -101,26 +99,18 @@ export function useBusSightings() {
   }, [fetchData]);
 
   const addSighting = useCallback(async (sighting) => {
-    const body = new URLSearchParams({ payload: JSON.stringify({ action: 'saveBusSighting', ...sighting }) });
-    try {
-      await fetch(SHEETS_URL, { method: 'POST', mode: 'no-cors', body });
-      setTimeout(fetchData, 2500);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    }
+    const r = await postSave({ payload: JSON.stringify({ action: 'saveBusSighting', ...sighting }) });
+    if (r.ok) setTimeout(fetchData, 2500);
+    return r;
   }, [fetchData]);
 
   const deleteSighting = useCallback(async (id) => {
-    const body = new URLSearchParams({ payload: JSON.stringify({ action: 'deleteBusSighting', id }) });
-    try {
-      await fetch(SHEETS_URL, { method: 'POST', mode: 'no-cors', body });
+    const r = await postSave({ payload: JSON.stringify({ action: 'deleteBusSighting', id }) });
+    if (r.ok) {
       setSightings(prev => prev.filter(s => s.id !== id));
       setTimeout(fetchData, 2500);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e.message };
     }
+    return r;
   }, [fetchData]);
 
   return { sightings, projectVins, loading, error, refresh: fetchData, addSighting, deleteSighting };
