@@ -7,7 +7,7 @@ import { fetchSubmissions } from './useSubmissionsData';
 // The gviz endpoint reads by spreadsheet ID + tab name directly, so no
 // "Publish to web" step is needed — the sheet just has to be shared as
 // "Anyone with the link can view".
-const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&sheet=Travel%20Card%20Data';
+const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&headers=1&sheet=Travel%20Card%20Data';
 const REFRESH_INTERVAL = 60000;
 
 export function parseCSV(text) {

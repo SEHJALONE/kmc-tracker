@@ -2193,7 +2193,7 @@ var LOGO_DARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABN8AAACzCAYAAAC5F
 var isTestVin = (vin) => /(^|[\s_-])TEST/i.test(String(vin || "").trim());
 
 // server/build-report.js
-var SHEET_URL = "https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&sheet=Travel%20Card%20Data";
+var SHEET_URL = "https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&headers=1&sheet=Travel%20Card%20Data";
 function parseCSV(text) {
   const lines = text.trim().split("\n");
   if (lines.length < 2) return [];

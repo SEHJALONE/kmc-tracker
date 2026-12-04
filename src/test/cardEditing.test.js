@@ -149,3 +149,38 @@ describe('open Start/End tasks follow catalog edits', () => {
     expect(syncTaskActivities({ ...task, status: 'closed' }, ['X'])).toBeNull();
   });
 });
+
+// A screen that failed to load a card's rows shows none of them; saving that
+// screen used to delete them from the sheet for good.
+describe('a full edit never wipes rows it did not receive', () => {
+  const rowsFor = (env, tab) => env.rows(tab).slice(1).filter(r => r[0] === ID).length;
+  const filed = async () => {
+    const env = loadScripts([SOURCE]);
+    const { sup } = await people(env);
+    await env.call({ payload: JSON.stringify(card()) });
+    return { env, sup };
+  };
+
+  it('refuses an edit that would erase the activities, and changes nothing', async () => {
+    const { env, sup } = await filed();
+    const r = await edit(env, sup, { _fullEdit: true, ...card({ vin: 'VIN999', activityStatuses: {}, activityTimes: {} }) });
+    expect(r.message).toBe('would-erase-activities');
+    expect(rowsFor(env, 'activities')).toBe(2);
+    expect(env.rows('submissions')[1][col(env.rows('submissions'), 'vin')]).toBe('VIN123');
+  });
+
+  it('refuses an edit that would erase the operators', async () => {
+    const { env, sup } = await filed();
+    const r = await edit(env, sup, { _fullEdit: true, ...card({ operators: [] }) });
+    expect(r.message).toBe('would-erase-operators');
+    expect(rowsFor(env, 'operators')).toBe(1);
+  });
+
+  it('still allows a card that never had activities to be edited', async () => {
+    const env = loadScripts([SOURCE]);
+    const { sup } = await people(env);
+    await env.call({ payload: JSON.stringify(card({ activityStatuses: {}, activityTimes: {} })) });
+    const r = await edit(env, sup, { _fullEdit: true, ...card({ activityStatuses: {}, activityTimes: {}, vin: 'VIN999' }) });
+    expect(r.status).toBe('ok');
+  });
+});

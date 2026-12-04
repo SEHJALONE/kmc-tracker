@@ -20,7 +20,7 @@ import { isTestVin } from '../src/utils/testData.js';
 
 // ── Google Sheets data URL ──────────────────────────────────────────────────────
 const SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&sheet=Travel%20Card%20Data';
+  'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&headers=1&sheet=Travel%20Card%20Data';
 
 // ── CSV parser (mirrors useSheetData.js) ────────────────────────────────────────
 function parseCSV(text) {

@@ -7,7 +7,7 @@ import { CATALOG_WRITE_URL } from '../data/catalogConfig';
 // NI Travel Tool Data sheet (station_code | name | added_by | added_at), written
 // by the Apps Script (see APPS_SCRIPT_CATALOG.md) and read back via gviz CSV.
 const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
-const READ_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=station_consumables`;
+const READ_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=station_consumables`;
 
 const normCode = (c) => String(c || '').trim().toUpperCase().replace(/\s+/g, '-');
 const key = (code, name) => normCode(code) + '|' + String(name).trim().toLowerCase();

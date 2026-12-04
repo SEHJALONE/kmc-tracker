@@ -147,7 +147,7 @@ describe('signatures and sign-off', () => {
     await upload(sup);
     await setPin(sup);
     await review(sup, { signPin: '4821' });
-    await env.call({ session: sup2, payload: JSON.stringify({ action: 'updateSubmission', recordId: CARD, _fullEdit: true, vin: 'KMC VIN 2', stationCode: 'T01-01' }) });
+    await env.call({ session: sup2, payload: JSON.stringify({ action: 'updateSubmission', recordId: CARD, _fullEdit: true, vin: 'KMC VIN 2', stationCode: 'T01-01', operators: ['Op One'], activityStatuses: { A: 'complete' } }) });
     expect((await signoff()).signoff.approvedBy).toMatchObject({ name: 'Sue Super', signature: '' });
     await review(sup, { signPin: '4821' });
     await review(sup, { approvalStatus: 'rejected' });

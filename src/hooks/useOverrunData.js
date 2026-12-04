@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 // web" step is needed; the sheet just has to be shared as
 // "Anyone with the link can view".
 export const OVERRUN_URL =
-  'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&sheet=overruns';
+  'https://docs.google.com/spreadsheets/d/1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es/gviz/tq?tqx=out:csv&headers=1&sheet=overruns';
 
 const REFRESH_INTERVAL = 5 * 60 * 1000; // 5 minutes
 

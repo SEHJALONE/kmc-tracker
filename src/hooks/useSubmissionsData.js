@@ -10,6 +10,8 @@ const EDIT_ERRORS = {
   'not-your-card': 'Only the person who filed this card, or a supervisor, can change it.',
   'already-approved': 'This card was approved in the meantime, so it can no longer be changed.',
   'not-found': 'This card could not be found. It may have been removed.',
+  'would-erase-activities': 'Not saved: this would have deleted the activities already on the card. Reload the page and try again.',
+  'would-erase-operators': 'Not saved: this would have deleted the operators already on the card. Reload the page and try again.',
 };
 // The approval is refused as a whole for these, so the reviewer can try again.
 const PIN_ERRORS = ['wrong-pin', 'pin-locked', 'pin-blocked', 'no-signature-pin', 'not-allowed', 'sign-needs-approval'];
@@ -40,10 +42,15 @@ async function postCardEdit(fields) {
 
 const SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
 const TAB_URL = (tab) =>
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tab)}`;
+  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
 
 export const SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
+
+// The card list is read from the literal CSV export: gviz guesses a type for
+// each column and returns blanks for text in one it takes to be numbers (most
+// HSE entries). gid = the "submissions" tab.
+const SUBMISSIONS_EXPORT_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=781152338`;
 
 const REFRESH_INTERVAL = 60 * 1000; // 1 minute — reviewers/applicants want this fairly fresh
 
@@ -99,6 +106,18 @@ async function fetchTab(tab) {
   return parseCSV(await res.text());
 }
 
+async function fetchCardList() {
+  try {
+    const res = await fetch(SUBMISSIONS_EXPORT_URL + '&t=' + Date.now());
+    const text = res.ok ? await res.text() : '';
+    const csv = parseCSV(text);
+    if (csv.headers.includes('record_id')) return csv;
+  } catch (e) {
+    console.warn('KMC useSubmissionsData: export unavailable.', e.message);
+  }
+  return fetchTab('submissions');
+}
+
 // Downtime detail per record_id from the "overrun_causes" (one row per cause)
 // and "overruns" (corrective action / comments) tabs, in the same shape the
 // Travel Card builds in memory, so reports can treat both alike. Soft-fails:
@@ -143,7 +162,7 @@ async function fetchDowntimeById() {
 // operators (and, with { withDowntime: true }, downtime causes) attached.
 export async function fetchSubmissions({ withDowntime = false } = {}) {
   const [subCsv, actCsv, resCsv, opCsv, downtimeById] = await Promise.all([
-    fetchTab('submissions'), fetchTab('activities'), fetchTab('resources'), fetchTab('operators'),
+    fetchCardList(), fetchTab('activities'), fetchTab('resources'), fetchTab('operators'),
     withDowntime ? fetchDowntimeById() : Promise.resolve({}),
   ]);
 

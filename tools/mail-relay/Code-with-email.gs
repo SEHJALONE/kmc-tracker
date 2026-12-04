@@ -995,6 +995,21 @@ function writeProjects(ss, d) {
 //    username), only before it is approved, and never the review decision
 //    itself; resubmitting may only put it back to "pending_review".
 const CARD_REVIEW_ROLES = ["supervisor", "manager", "director", "systemadmin", "useradmin"];
+// A full edit deletes a card's rows and writes the ones sent. A screen that
+// failed to load them sends none, so an edit that would replace existing
+// activities or operators with nothing is refused. Returns the tab, or "".
+function wouldErase_(ss, d) {
+  const sending = {
+    activities: Object.keys(d.activityStatuses || {}).length + (d.addedActivities || []).length,
+    operators: (d.operators || []).length,
+  };
+  return Object.keys(sending).filter(function (tabName) {
+    if (sending[tabName]) return false;
+    const sh = ss.getSheetByName(tabName);
+    return !!sh && sh.getDataRange().getValues().slice(1).some(function (r) { return String(r[0]) === String(d.recordId); });
+  })[0] || "";
+}
+
 function updateSubmission_(d, actor) {
   if (!actor) return response({ status: "error", message: "unauthorized" });
   if (!d.recordId) return response({ status: "error", message: "missing-record-id" });
@@ -1055,6 +1070,12 @@ function updateSubmission_(d, actor) {
       signer = checked.signature;
     }
     const statusAfter = String(d.approvalStatus !== undefined ? d.approvalStatus : data[i][statusCol] || "").toLowerCase();
+
+    // Also checked before anything is written (see wouldErase_).
+    if (d._fullEdit) {
+      const lost = wouldErase_(ss, d);
+      if (lost) return response({ status: "error", message: "would-erase-" + lost });
+    }
 
     Object.entries(fieldMap).forEach(([key, colName]) => {
       if (d[key] !== undefined) {

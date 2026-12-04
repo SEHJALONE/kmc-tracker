@@ -34,7 +34,7 @@ const TAB_URL = (tab) =>
 // on the Travel Card, on the real production sheet, not this one.
 const TRAVEL_SHEET_ID = '1npt7Tf2yFVZxb93wsFxj3SGLuTLFMVc2GQBTdaMw_es';
 const TRAVEL_TAB_URL = (tab) =>
-  `https://docs.google.com/spreadsheets/d/${TRAVEL_SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tab)}`;
+  `https://docs.google.com/spreadsheets/d/${TRAVEL_SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
 // External "Production Downtime Log" — a separate, view-only Google Sheet
 // (2026-09-13) that has replaced the master workbook's own "Downtime" tab as
 // the source of breakdown events. We don't own this sheet (can't edit it, no
