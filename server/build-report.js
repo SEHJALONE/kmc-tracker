@@ -2,13 +2,15 @@
  * GET /api/build-report?part=slide|dashboard|workbook[&from=YYYY-MM-DD][&to=YYYY-MM-DD]
  *
  * Builds one scheduled-report file from the live Google Sheet and returns it as
- * a download. It sends no email and needs no key: the data is the same public
- * sheet the site reads. The daily email is sent by the Apps Script
+ * a download. It sends no email. The daily email is sent by the Apps Script
  * (tools/mail-relay/Mail.gs → runScheduledReport), which fetches the three
  * parts from here and mails them from its Gmail account on a time trigger.
+ * Once REPORT_KEY is set, a request must carry it in x-report-key.
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import * as XLSX from 'xlsx';
+import { hasCredentials, readTabs, toCsv } from '../api/_lib/google.js';
 import { buildPDF } from '../src/export/buildPDF.js';
 import { buildSlidePDF } from '../src/export/buildSlidePDF.js';
 import { buildWorkbook } from '../src/export/buildWorkbook.js';
@@ -249,17 +251,39 @@ export function rowsInRange(rows, from, to) {
   });
 }
 
+const digest = text => createHash('sha256').update(String(text || ''), 'utf8').digest();
+function keyAccepted(req) {
+  const want = process.env.REPORT_KEY || '';
+  return !want || timingSafeEqual(digest(want), digest(req.headers?.['x-report-key']));
+}
+
+// The Travel Card Data tab as CSV: privately with the service account, else (or
+// if that fails while the sheet is still shared) by the public read.
+async function sheetCsv() {
+  if (hasCredentials()) {
+    try {
+      const rows = (await readTabs(['Travel Card Data']))['Travel Card Data'];
+      if (rows.length) return toCsv(rows);
+    } catch (err) { console.error('[build-report]', err.message); }
+  }
+  const res = await fetch(SHEET_URL + '&t=' + Date.now());
+  const text = await res.text();
+  // A sheet that is not shared answers with a sign-in page; never report on that.
+  if (!res.ok || text.trimStart().startsWith('<')) throw new Error('The sheet could not be read.');
+  return text;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+  if (!keyAccepted(req)) return res.status(401).json({ error: 'Key required' });
   const part = PARTS[req.query?.part];
   if (!part) return res.status(400).json({ error: 'part must be slide, dashboard or workbook' });
 
   try {
-    const [sheetRes, stTimesRes] = await Promise.all([
-      fetch(SHEET_URL + '&t=' + Date.now()),
-      fetch(STATION_TIMES_URL + '&t=' + Date.now()),
+    const [sheetText, stTimesText] = await Promise.all([
+      sheetCsv(),
+      fetch(STATION_TIMES_URL + '&t=' + Date.now()).then(r => r.text()),
     ]);
-    const [sheetText, stTimesText] = await Promise.all([sheetRes.text(), stTimesRes.text()]);
 
     const allRows = parseCSV(sheetText);
     const buses   = getLatestPositions(allRows);

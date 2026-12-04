@@ -419,9 +419,10 @@ function runTravelTaskReminders(nowMs) {
 
 // ── Scheduled daily report ────────────────────────────────────────────────────
 // The reports (2 PDFs + Excel) are built by the site's /api/build-report from the
-// live sheet; this script fetches them on a time trigger and emails them. Neither
-// side holds a key: the site endpoint sends nothing, and the recipients live in
-// this project's Script Properties.
+// live sheet; this script fetches them on a time trigger and emails them. The
+// recipients live in this project's Script Properties. The site asks for a key
+// once it has one: run setReportKey() and give the logged value to the site as
+// REPORT_KEY.
 //
 // SET UP (run each once from the editor, in this order):
 //   1. setScheduledReportRecipients("a@kmc.com, b@kmc.com")
@@ -440,6 +441,21 @@ function runTravelTaskReminders(nowMs) {
 //     and a trigger without that mark removes itself the next time it fires.
 const REPORT_PARTS = ["slide", "dashboard", "workbook"];
 const REPORT_ACTIVE_KEY = "scheduled_report_active";
+
+// Run ONCE from the editor. Running it again keeps the same key.
+function setReportKey() {
+  const props = PropertiesService.getScriptProperties();
+  let key = props.getProperty("report_key");
+  if (!key) {
+    key = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+    props.setProperty("report_key", key);
+  }
+  Logger.log("Report key (copy into the site's REPORT_KEY setting): " + key);
+}
+function reportFetchOptions_() {
+  const key = PropertiesService.getScriptProperties().getProperty("report_key");
+  return { muteHttpExceptions: true, headers: key ? { "x-report-key": key } : {} };
+}
 
 function setScheduledReportRecipients(list) {
   const r = mailRecipients_(list);
@@ -536,7 +552,7 @@ function runScheduledReport() {
 
   let busCount = "—";
   const attachments = REPORT_PARTS.map(function (part) {
-    const res = UrlFetchApp.fetch(MAIL_APP_URL + "/api/build-report?part=" + part, { muteHttpExceptions: true });
+    const res = UrlFetchApp.fetch(MAIL_APP_URL + "/api/build-report?part=" + part, reportFetchOptions_());
     if (res.getResponseCode() !== 200) throw new Error("The report service answered " + res.getResponseCode() + " for " + part + ".");
     busCount = res.getHeaders()["X-Bus-Count"] || busCount;
     const m = /filename="([^"]+)"/.exec(res.getHeaders()["Content-Disposition"] || "");
@@ -690,7 +706,7 @@ function reportAttachments_(from, to, cache) {
   let busCount = "—";
   const range = (from ? "&from=" + from : "") + (to ? "&to=" + to : "");
   const files = REPORT_PARTS.map(function (part) {
-    const res = UrlFetchApp.fetch(MAIL_APP_URL + "/api/build-report?part=" + part + range, { muteHttpExceptions: true });
+    const res = UrlFetchApp.fetch(MAIL_APP_URL + "/api/build-report?part=" + part + range, reportFetchOptions_());
     if (res.getResponseCode() !== 200) throw new Error("The report service answered " + res.getResponseCode() + " for " + part + ".");
     busCount = res.getHeaders()["X-Bus-Count"] || busCount;
     const m = /filename="([^"]+)"/.exec(res.getHeaders()["Content-Disposition"] || "");
