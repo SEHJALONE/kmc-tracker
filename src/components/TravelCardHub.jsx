@@ -9,6 +9,7 @@ import { StatTile, ColumnChart, RingGauge, Legend, Ribbon, SectionHead, grad } f
 import { isOtherTask, jobLine } from '../data/jobOrders';
 import { useJobData } from '../hooks/useJobData';
 import MyJobOrders, { myJobLines } from './jobs/MyJobOrders';
+import GlossButton from './ui/GlossButton';
 import LegacyJobRuns from './jobs/LegacyJobRuns';
 import { unseenComments } from './jobs/JobComments';
 
@@ -41,12 +42,12 @@ const css = `
   .tch-jobs { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 20px; margin-top: 18px; }
   .tch-jobs h3 { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--text-heading); margin: 2px 0 4px; }
   .tch-jobs p { font-size: 13px; line-height: 1.5; color: var(--text-secondary); margin: 0; }
-  .tch-orb-badge { position: absolute; top: 6%; right: 6%; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 999px; background: var(--g-amber);
+  .tch-orb-badge { position: absolute; top: 2%; right: 2%; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 999px; background: var(--g-amber);
     color: #fff; font-family: var(--font-display); font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 4px 12px rgba(0,0,0,.35); border: 3px solid var(--orb-ring); z-index: 2; }
+    box-shadow: 0 4px 12px rgba(0,0,0,.35); border: 3px solid #fff; z-index: 2; }
   @media (max-width: 900px) { .tch-hero { grid-template-columns: minmax(0, 1fr); } .tch-graphs { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 760px) { .tch-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 520px) { .tch-choice { flex-direction: column; text-align: center; } .tch-steps { justify-content: center; } .tch-choice .kmc-orb { --orb: 170px !important; } }
+  @media (max-width: 520px) { .tch-choice { flex-direction: column; text-align: center; } .tch-steps { justify-content: center; } .tch-choice .gb { --gb: 170px !important; } }
   ${TASK_RUNNER_CSS}
 `;
 
@@ -83,13 +84,6 @@ export function weekColumns(mine, now = Date.now()) {
   const today = (new Date(now).getDay() + 6) % 7;
   return days.map((label, i) => ({ label, value: counts[i], tone: i === today ? 'red' : ['pink', 'lime', 'amber', 'teal', 'blue', 'pink', 'lime'][i] }));
 }
-
-const PlayIcon = () => (<svg className="orb-icon" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z" /></svg>);
-const CardIcon = () => (
-  <svg className="orb-icon" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="4" y="3" width="16" height="18" rx="2.5" /><path d="M8 8h8M8 12h8M8 16h5" />
-  </svg>
-);
 
 function OpenTaskRibbon({ n, task, now, onOpen, onClose }) {
   const elapsed = now - new Date(task.startedAt).getTime();
@@ -222,10 +216,9 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
     <div className="tch"><style>{css}</style>
       <div className="tch-hero">
         <div className="kmc-panel tch-choice">
-          <button className={`kmc-orb${stats.open ? ' live' : ''}`} style={{ '--orb': '196px' }} onClick={() => go({ kind: 'new' })} aria-label="Start a station task">
+          <GlossButton tone="red" text="START" sub="/ END" live={stats.open > 0} onClick={() => go({ kind: 'new' })} aria-label="Start a station task">
             {stats.open > 0 && <span className="tch-orb-badge" title={`${stats.open} open`}>{stats.open}</span>}
-            <span className="face" style={{ background: grad('red', 150) }}><PlayIcon /><span className="orb-text">START / END</span></span>
-          </button>
+          </GlossButton>
           <div>
             <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Live timing</div>
             <h3>Start a station task</h3>
@@ -238,9 +231,7 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
           </div>
         </div>
         <div className="kmc-panel tch-choice">
-          <button className="kmc-orb" style={{ '--orb': '196px' }} onClick={() => go({ kind: 'legacy' })} aria-label="Fill a legacy travel card">
-            <span className="face" style={{ background: grad('teal', 150) }}><CardIcon /><span className="orb-text">LEGACY</span></span>
-          </button>
+          <GlossButton tone="teal" text="LEGACY" onClick={() => go({ kind: 'legacy' })} aria-label="Fill a legacy travel card" />
           <div>
             <div className="kmc-label">After the fact</div>
             <h3>Fill a past card</h3>

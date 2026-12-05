@@ -10,11 +10,12 @@ const FRESH_FOR = 60_000;              // after a save, ask for a fresh copy thi
 
 let freshUntil = 0;
 const listeners = new Set();
-const tell = kind => listeners.forEach(fn => fn(kind));
+const tell = (kind, why = '') => listeners.forEach(fn => fn(kind, why));
 
 export function noteSave() { freshUntil = Date.now() + FRESH_FOR; }
 
-// fn('sign-in' | 'fallback'). Returns the way to stop listening.
+// fn('sign-in' | 'fallback', why): why is the server's error word, when it gave one.
+// Returns the way to stop listening.
 export function onSheetNotice(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -52,7 +53,9 @@ export async function fetchTracker(tab, { fresh = false } = {}) {
   } catch { /* no connection to the server */ }
   if (res && res.status === 401) tell('sign-in');
   if (res && res.status !== 404 && res.status < 500) return res;
-  tell('fallback');
+  let why = '';
+  try { why = JSON.parse(await res.text()).error || ''; } catch { /* no reason given */ }
+  tell('fallback', why);
   return fetchPublic(tab);
 }
 

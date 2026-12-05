@@ -8,6 +8,7 @@ import { firstLoad } from '../../data/jobOrders';
 import { expectedEndFor } from '../TaskRunner';
 import MachineShopJobs from './MachineShopJobs';
 import JobComments, { unseenComments } from './JobComments';
+import GlossButton from '../ui/GlossButton';
 
 // "My job orders" (Travel Card home): the open job orders on the lines this
 // person works on, bus and other projects alike, with the supervisors'
@@ -89,12 +90,7 @@ export function ActivityJobStart({ catalog, job, jobData, lockedCodes = [], onSt
         </div>
         <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.6 }}>{todo.map(l => <li key={l}>{l}</li>)}</ol>
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
-          <button className={`kmc-orb${st ? ' live' : ''}`} style={{ '--orb': '150px' }} onClick={start} disabled={!st} aria-label="Start this job order">
-            <span className="face" style={{ background: 'linear-gradient(150deg, #8ff5b0, #20c464 45%, #0f8a52)' }}>
-              <svg className="orb-icon" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z" /></svg>
-              <span className="orb-text">START</span>
-            </span>
-          </button>
+          <GlossButton text="START" size={150} live={!!st} onClick={start} disabled={!st} aria-label="Start this job order" />
         </div>
       </div>
     </div>

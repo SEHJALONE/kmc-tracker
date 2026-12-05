@@ -6,15 +6,15 @@ import { fetchTracker, resetTrackerSheetForTests } from '../data/trackerSheet';
 import { setSession, clearSession, getSession } from '../data/session';
 
 const token = (role, hoursLeft = 1) => `${btoa(JSON.stringify({ u: 'x', r: role, e: Date.now() + hoursLeft * 3600_000 }))}.sig`;
-let status;
+let status, said;
 beforeEach(() => {
   resetTrackerSheetForTests();
   vi.stubGlobal('fetch', vi.fn(async url => (String(url).startsWith('/api/')
-    ? { ok: false, status, text: async () => '' }
+    ? { ok: false, status, text: async () => said }
     : { ok: true, status: 200, text: async () => 'record_id\n' })));
 });
 afterEach(() => { cleanup(); clearSession(); vi.unstubAllGlobals(); });
-const read = async code => { status = code; await act(async () => { await fetchTracker('ncrs'); }); };
+const read = async (code, body = '') => { status = code; said = body; await act(async () => { await fetchTracker('ncrs'); }); };
 
 describe('sheet notices', () => {
   it('says the sign-in has expired and offers to sign in again, without signing anyone out', async () => {
@@ -50,6 +50,13 @@ describe('sheet notices', () => {
     render(<SheetNotices />);
     await read(503);
     expect(screen.getByText(/Reading the sheet the old way/)).toBeTruthy();
+  });
+
+  it('names what the server is missing', async () => {
+    setSession(token('systemadmin'), false);
+    render(<SheetNotices />);
+    await read(503, '{"error":"not-set-up"}');
+    expect(screen.getByText(/add GOOGLE_SERVICE_ACCOUNT_JSON in Vercel/)).toBeTruthy();
   });
 });
 

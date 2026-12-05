@@ -6,6 +6,7 @@ import { firstLoad } from '../../data/jobOrders';
 import CutListEditor from './CutListEditor';
 import JobOrderSetup from './JobOrderSetup';
 import JobComments from './JobComments';
+import GlossButton from '../ui/GlossButton';
 
 // Start/End when the line is Machine Shop. Machine Shop work runs from job
 // orders, not from a station pick:
@@ -247,12 +248,7 @@ export default function MachineShopJobs({ catalog, jobData, project, busModel, o
         )}
         {error && <div style={{ fontSize: 13, color: 'var(--accent-text)', marginTop: 10 }}>{error}</div>}
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
-          <button className={`kmc-orb${machine ? ' live' : ''}`} style={{ '--orb': '150px' }} onClick={start} disabled={!machine} aria-label="Start this machine">
-            <span className="face" style={{ background: 'linear-gradient(150deg, #8ff5b0, #20c464 45%, #0f8a52)' }}>
-              <svg className="orb-icon" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z" /></svg>
-              <span className="orb-text">START</span>
-            </span>
-          </button>
+          <GlossButton text="START" size={150} live={!!machine} onClick={start} disabled={!machine} aria-label="Start this machine" />
         </div>
       </div>
     </div>

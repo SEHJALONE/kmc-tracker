@@ -11,6 +11,7 @@ import JobWaste from './jobs/JobWaste';
 import { JobCommentsLive } from './jobs/JobComments';
 import { isOtherTask } from '../data/jobOrders';
 import TaskDrawings from '../drawings/TaskDrawings';
+import GlossButton from './ui/GlossButton';
 import MyActivities from './MyActivities';
 import { rememberActivity } from '../utils/stationActivities';
 
@@ -227,12 +228,7 @@ export function TaskSetup({ catalog, lockedCodes: ownCodes = [], openTasks = [],
         </div>
       )}
       {!machineShop && <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, marginTop: 22 }}>
-        <button className={`kmc-orb${station ? ' live' : ''}`} style={{ '--orb': '178px' }} onClick={start} aria-label="Start the task">
-          <span className="face" style={{ background: 'linear-gradient(150deg, #8ff5b0, #20c464 45%, #0f8a52)' }}>
-            <svg className="orb-icon" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z" /></svg>
-            <span className="orb-text">START</span>
-          </span>
-        </button>
+        <GlossButton text="START" size={178} live={!!station} onClick={start} aria-label="Start the task" />
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{station && vin ? 'The clock starts the moment you press it.' : 'Choose the line, station and VIN first.'}</span>
         <button className="kmc-btn ghost" onClick={onCancel}>Cancel</button>
       </div>}

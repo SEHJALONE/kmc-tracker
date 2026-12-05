@@ -59,27 +59,34 @@ function SignInAgain() {
   );
 }
 
+// What the system admin has to do, for the reasons the server can name.
+const REASONS = {
+  'not-set-up': 'The website server has no Google key yet: add GOOGLE_SERVICE_ACCOUNT_JSON in Vercel and redeploy.',
+  'check-unavailable': 'The website server cannot check sign-ins: deploy the new Apps Script as a new version of the existing deployment.',
+  'sheet-unavailable': 'The website server cannot open the sheet: share it with the service account as Viewer.',
+};
+
 export default function SheetNotices() {
   const [expired, setExpired] = useState(false);
-  const [oldWay, setOldWay] = useState(false);
+  const [oldWay, setOldWay] = useState(null);   // the server's reason, '' if none given
 
   useEffect(() => {
     const stops = [
-      onSheetNotice(kind => {
+      onSheetNotice((kind, why) => {
         if (kind === 'sign-in') setExpired(true);
-        else if (sessionRole() === 'systemadmin') setOldWay(true);
+        else if (sessionRole() === 'systemadmin') setOldWay(why || '');
       }),
       onExpired(() => setExpired(true)),
-      onSignIn(() => { setExpired(false); setOldWay(false); }),
+      onSignIn(() => { setExpired(false); setOldWay(null); }),
     ];
     return () => stops.forEach(stop => stop());
   }, []);
 
   if (expired) return <SignInAgain />;
-  if (oldWay) return (
+  if (oldWay !== null) return (
     <div role="status" style={bar}>
-      <span style={{ flex: 1 }}>Reading the sheet the old way. The website server could not answer.</span>
-      <button type="button" style={button} onClick={() => setOldWay(false)}>Hide</button>
+      <span style={{ flex: 1 }}>Reading the sheet the old way. {REASONS[oldWay] || 'The website server could not answer.'}</span>
+      <button type="button" style={button} onClick={() => setOldWay(null)}>Hide</button>
     </div>
   );
   return null;
