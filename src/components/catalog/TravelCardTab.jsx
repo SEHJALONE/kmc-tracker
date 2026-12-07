@@ -43,6 +43,25 @@ function ModelChecks({ value, onChange, label }) {
   );
 }
 
+// A built-in process that differs from the catalog. Renaming a station or
+// editing its activities also makes it differ, so the banner says so and can
+// be closed for good ("Keep my edits", saved with the catalog).
+function ProcessBanner({ title, children, onUse, useLabel, onKeep, btn }) {
+  return (
+    <div style={{ ...box, borderColor: 'rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)' }}>
+      <div style={hd}>{title}</div>
+      <div style={{ ...note, marginBottom: 10 }}>
+        {children} Station names and activities you changed here yourself are replaced too.
+        If these differences are your own edits, keep them. Nothing is saved until you press Save all.
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button style={btn} onClick={onUse}>{useLabel}</button>
+        <button style={btn} onClick={onKeep}>Keep my edits</button>
+      </div>
+    </div>
+  );
+}
+
 export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
   const base = { tcLines: draft.tcLines, acts: draft.acts, res: draft.res, lineModels: draft.lineModels, stationModels: draft.stationModels };
   const tc = useMemo(() => resolveTcCatalog({}, base), [draft.tcLines, draft.acts, draft.res, draft.lineModels, draft.stationModels]);
@@ -56,7 +75,10 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
   // Other models this station's edits also go to. Unticked by default, and
   // cleared whenever another model or station is picked.
   const [also, setAlso] = useState([]);
-  useEffect(() => { setAlso([]); }, [busModel, line, code]);
+  // Asked inside the page, not with confirm(): pop-ups are blocked in the
+  // in-app browser and some others, and a blocked confirm() reads as Cancel.
+  const [ask, setAsk] = useState(null);   // { text, ok, run }
+  useEffect(() => { setAlso([]); setAsk(null); }, [busModel, line, code]);
   useEffect(() => { fetchStationTimes().then(setTimes).catch(() => setTimes(null)); }, []);
 
   const kind = modelKindOf(busModel);
@@ -88,14 +110,14 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
     if (j < 0 || j >= lineStations.length) return;
     const next = [...lineStations]; [next[i], next[j]] = [next[j], next[i]]; setStations(next);
   };
-  const renameStation = v => (me
-    ? touch(d => renameForModels(d, { code, kind, line, name: v, also }))
-    : setStations(lineStations.map(s => (codeOf(s) === code ? `${code}: ${v}` : s))));
-  const removeStation = c => {
-    if (!confirm(`Remove ${c} from "${line}"?\n\nIts activities and consumables are kept (other lines may use the same code).`)) return;
-    setStations(lineStations.filter(s => codeOf(s) !== c));
-    if (c === code) setCode('');
-  };
+  // Renames on this line (and the ticked models' lines), and sets the same name
+  // on the Bus Tracker for the models that see it (utils/modelOverrides.js).
+  const renameStation = v => touch(d => renameForModels(d, { code, kind, line, name: v, also: me ? also : [] }));
+  const removeStation = c => setAsk({
+    text: `Remove ${c} from "${line}"? Its activities and consumables are kept (other lines may use the same code).`,
+    ok: `Remove ${c}`,
+    run: () => { touch(d => { d.tcLines[line] = (d.tcLines[line] || []).filter(s => codeOf(s) !== c); return d; }); if (c === code) setCode(''); },
+  });
   const addStation = () => {
     // Travel Card EE stations are written "T01-07 EE" (space), so keep that
     // whether it is typed "T01-07 EE" or "T01-07-EE".
@@ -131,15 +153,19 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
     d.acts[actsKey] = next; return d;
   });
   const toggleAlso = k => setAlso(a => (a.includes(k) ? a.filter(x => x !== k) : [...a, k]));
-  const split = () => {
-    if (!confirm(`Split ${code}? Every model keeps its own copy of what it shows now, and later edits only change the model they are made for.`)) return;
-    touch(d => splitStation(d, code, line));
-  };
+  const split = () => setAsk({
+    text: `Split ${code}? Every model keeps its own copy of what it shows now, and later edits only change the model they are made for.`,
+    ok: 'Split',
+    run: () => touch(d => splitStation(d, code, line)),
+  });
   const newSharers = also.filter(k => !group.includes(k));
   const share = () => {
-    if (!confirm(`Share ${code} between ${[kind, ...newSharers].join(', ')}?\n\n${newSharers.join(', ')} will show the ${kind} activities and consumables from now on, and later edits to any of them go to all of them.`)) return;
-    touch(d => shareStation(d, code, [...new Set([...group, ...also])], kind, line));
-    setAlso([]);
+    const kinds = [...new Set([...group, ...also])];
+    setAsk({
+      text: `Share ${code} between ${[kind, ...newSharers].join(', ')}? ${newSharers.join(', ')} will show the ${kind} activities and consumables from now on, and later edits to any of them go to all of them.`,
+      ok: 'Share',
+      run: () => { touch(d => shareStation(d, code, kinds, kind, line)); setAlso([]); },
+    });
   };
   // The live catalog can still hold the old Paint Shop list (the Nov 2026
   // process was only half applied). One button puts the whole process in.
@@ -166,6 +192,8 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
     const t = applyTrimProcess({ tcLines: d.tcLines, acts: d.acts });
     return { ...d, tcLines: t.tcLines, acts: t.acts };
   });
+  const kept = draft.keptProcessEdits || {};
+  const keep = k => touch(d => { d.keptProcessEdits = { ...(d.keptProcessEdits || {}), [k]: true }; return d; });
   const setRes = next => touch(d => {
     if (me) return applyModelEdit(d, { field: 'res', code, kind, line, next, also });
     if (!d.res[line]) d.res[line] = {}; d.res[line][code] = next; return d;
@@ -173,6 +201,15 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
 
   return (
     <div>
+      {ask && (
+        <div role="alertdialog" style={{ ...box, borderColor: 'rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)' }}>
+          <div style={{ ...note, color: 'var(--text-primary)', marginBottom: 10 }}>{ask.text}</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button style={btn} onClick={() => { const run = ask.run; setAsk(null); run(); }}>{ask.ok}</button>
+            <button style={btn} onClick={() => setAsk(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
       <div style={{ ...hd, marginBottom: 6 }}>Travel card - choose the bus and station the way the card does, then edit what it shows</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginBottom: 14 }}>
         <label style={note}>Bus model
@@ -249,6 +286,7 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
               <label style={note}>Name on the card<input style={inp} value={name} onChange={e => renameStation(e.target.value)} /></label>
             </div>
             {lineUsers.length > 1 && <div style={{ ...note, marginBottom: 10 }}>{lineUsers.join(', ')} all use this line, so the station name here is the same for them.</div>}
+            <div style={{ ...note, marginBottom: 10 }}>A new name here is also the Bus Tracker name for the models that see it (Stations tab).</div>
             <ModelChecks label="This station shown for" value={draft.stationModels[code]} onChange={setStationModels} />
             <div style={{ ...note, marginTop: 10 }}>
               Designed time on the card: <strong>{designed ? `${designed} min` : 'not set'}</strong> - read from the Station Times sheet{designed ? '' : ' (operators are asked to type it)'}; change it there.
@@ -311,52 +349,36 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
         </>
       )}
       {!line && <div style={note}>Pick a production line to see its stations.</div>}
-      {trimOutdated && (
-        <div style={{ ...box, borderColor: 'rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)' }}>
-          <div style={hd}>KDC trim process</div>
-          <div style={{ ...note, marginBottom: 10 }}>
-            The KDC Trim Line main stations here are not the Trim Travel Card (KMC.DPD.04/26-FM004, Rev #01).
-            Using it replaces the names and activities of T01-01 to T01-11 for KDC. EE stations, sub-assembly
-            stations, consumables, EVS and KEC stay as they are. Nothing is saved until you press Save all.
-          </div>
-          <button style={btn} onClick={useTrimProcess}>Use the KDC Trim Travel Card</button>
-        </div>
+      {trimOutdated && !kept.trim && (
+        <ProcessBanner btn={btn} title="KDC trim process" onUse={useTrimProcess} useLabel="Use the KDC Trim Travel Card" onKeep={() => keep('trim')}>
+          The KDC Trim Line main stations here are not the Trim Travel Card (KMC.DPD.04/26-FM004, Rev #01).
+          Using it replaces the names and activities of T01-01 to T01-11 for KDC. EE stations, sub-assembly
+          stations, consumables, EVS and KEC stay as they are.
+        </ProcessBanner>
       )}
-      {chassisOutdated && (
-        <div style={{ ...box, borderColor: 'rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)' }}>
-          <div style={hd}>Chassis lines process</div>
-          <div style={{ ...note, marginBottom: 10 }}>
-            The Chassis Line 01 and 02 lists here are not the Nov 2026 process (CHASSIS LINE STATIONS).
-            Using it replaces the EVS, KDC and KEC chassis stations, activities and consumables (KEC follows EVS),
-            moves the quality gates to the end of their lines (CQ-02 goes to Chassis Line 02) and archives
-            stations no model uses any more. Some codes then mean different work (for example EVS C02-04 becomes
-            Steering and Pneumatic), so do it between shifts. Nothing is saved until you press Save all.
-          </div>
-          <button style={btn} onClick={useChassisProcess}>Use the Nov 2026 chassis process</button>
-        </div>
+      {chassisOutdated && !kept.chassis && (
+        <ProcessBanner btn={btn} title="Chassis lines process" onUse={useChassisProcess} useLabel="Use the Nov 2026 chassis process" onKeep={() => keep('chassis')}>
+          The Chassis Line 01 and 02 lists here are not the Nov 2026 process (CHASSIS LINE STATIONS).
+          Using it replaces the EVS, KDC and KEC chassis stations, activities and consumables (KEC follows EVS),
+          moves the quality gates to the end of their lines (CQ-02 goes to Chassis Line 02) and archives
+          stations no model uses any more. Some codes then mean different work (for example EVS C02-04 becomes
+          Steering and Pneumatic), so do it between shifts.
+        </ProcessBanner>
       )}
-      {eeOutdated && (
-        <div style={{ ...box, borderColor: 'rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)' }}>
-          <div style={hd}>EE stations process</div>
-          <div style={{ ...note, marginBottom: 10 }}>
-            The EVS or KDC EE stations here are not the 2026 process (EVS and KDC EE Trim Line Production Travel Card Tool 2026).
-            Using it replaces their station names and activities, and adds T01-01 EE and T01-09 EE for EVS.
-            Consumables and KEC stay as they are. Nothing is saved until you press Save all.
-          </div>
-          <button style={btn} onClick={useEeProcess}>Use the 2026 EE process</button>
-        </div>
+      {eeOutdated && !kept.ee && (
+        <ProcessBanner btn={btn} title="EE stations process" onUse={useEeProcess} useLabel="Use the 2026 EE process" onKeep={() => keep('ee')}>
+          The EVS or KDC EE stations here are not the 2026 process (EVS and KDC EE Trim Line Production Travel Card Tool 2026).
+          Using it replaces their station names and activities, and adds T01-01 EE and T01-09 EE for EVS.
+          Consumables and KEC stay as they are.
+        </ProcessBanner>
       )}
-      {paintOutdated && (
-        <div style={{ ...box, borderColor: 'rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)' }}>
-          <div style={hd}>Paint Shop process</div>
-          <div style={{ ...note, marginBottom: 10 }}>
-            The Paint Shop list here is not the Nov 2026 process (KVP 12 KDC Paint Shop Production Travel Tool Form).
-            Using it gives every model the same {PAINT_TC_LINE.length} paint stations with their activities and consumables,
-            and archives P02-05 and P03-03. Some codes then mean different work (for example P07-02 becomes Branding),
-            so do it between shifts. Nothing is saved until you press Save all.
-          </div>
-          <button style={btn} onClick={usePaintProcess}>Use the Nov 2026 Paint Shop process</button>
-        </div>
+      {paintOutdated && !kept.paint && (
+        <ProcessBanner btn={btn} title="Paint Shop process" onUse={usePaintProcess} useLabel="Use the Nov 2026 Paint Shop process" onKeep={() => keep('paint')}>
+          The Paint Shop list here is not the Nov 2026 process (KVP 12 KDC Paint Shop Production Travel Tool Form).
+          Using it gives every model the same {PAINT_TC_LINE.length} paint stations with their activities and consumables,
+          and archives P02-05 and P03-03. Some codes then mean different work (for example P07-02 becomes Branding),
+          so do it between shifts.
+        </ProcessBanner>
       )}
     </div>
   );

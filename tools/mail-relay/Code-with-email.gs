@@ -292,10 +292,16 @@ function saveCatalog_(payload) {
   sh.clear();
   sh.getRange("A1:B1").setValues([["key", "value"]]);
 
+  // A cell that starts with = + - @ is read by Sheets as a formula (#ERROR!) and
+  // a leading ' is dropped, which breaks the joined JSON. Station codes are full
+  // of "-", so a chunk is never allowed to start with one of those characters.
   const CHUNK = 45000;
   const rows = [];
-  for (let i = 0, n = 0; i < payload.length; i += CHUNK, n++) {
-    rows.push([n === 0 ? "catalog" : "catalog." + n, payload.slice(i, i + CHUNK)]);
+  for (let i = 0, n = 0; i < payload.length; n++) {
+    let end = Math.min(i + CHUNK, payload.length);
+    while (end < payload.length && end > i + 1 && /[=+\-@']/.test(payload.charAt(end))) end--;
+    rows.push([n === 0 ? "catalog" : "catalog." + n, payload.slice(i, end)]);
+    i = end;
   }
   if (rows.length) sh.getRange(2, 1, rows.length, 2).setValues(rows);
   return response({ status: "ok", chunks: rows.length });

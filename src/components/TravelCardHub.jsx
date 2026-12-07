@@ -202,7 +202,7 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
 
   if (view.kind === 'task' && current && current.status === 'open') return (
     <div className="tch"><style>{css}</style>{back}
-      <TaskRunning task={current} myName={currentUserName || ''}
+      <TaskRunning task={current} myName={currentUserName || ''} catalog={catalogLoaded ? catalog : null}
         onUpdate={patch => tasks.update(current.id, patch)}
         onClose={() => closeTask(current)}
         onDiscard={() => { tasks.discard(current.id); home(); }}

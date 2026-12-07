@@ -107,6 +107,18 @@ describe('editing one model leaves the others alone', () => {
     expect(d.tcLines[TRIM('EVS')]).toEqual(['T01-03 EE: Both']);
     expect(d.tcLines[TRIM('KDC')]).toEqual(['T01-03 EE: Harness']);
   });
+
+  it('a rename also sets the Bus Tracker name for the models whose card shows it', () => {
+    const d = draft({ stations: { 'T01-03-EE': { name: 'Harness', line: 'TRIM' }, 'B01-01': { name: 'Saw', line: 'MACHINE' } } });
+    renameForModels(d, { code: 'T01-03 EE', kind: 'KEC', line: TRIM('KEC'), name: 'KEC harness' });
+    expect(d.stations['T01-03-EE'].names).toEqual({ kec: 'KEC harness' });
+    // A line every model uses renames the Bus Tracker name for all of them.
+    renameForModels(d, { code: 'B01-01', kind: 'EVS', line: MS, name: 'Band saw' });
+    expect(d.stations['B01-01'].names).toEqual({ evs: 'Band saw', kdc: 'Band saw', kec: 'Band saw' });
+    // A blank name hands the model back to the built-in name.
+    renameForModels(d, { code: 'T01-03 EE', kind: 'KEC', line: TRIM('KEC'), name: '' });
+    expect(d.stations['T01-03-EE'].names).toBeUndefined();
+  });
 });
 
 describe('shared and split stations', () => {

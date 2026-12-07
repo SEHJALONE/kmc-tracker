@@ -192,3 +192,18 @@ describe('Machine Shop job orders', () => {
     expect((await call('jobReport', op, { from: to, to: from })).message).toBe('bad-period');
   });
 });
+
+describe('catalog save', () => {
+  it('never starts a Catalog cell with a character Sheets reads as a formula, and joins back exactly', async () => {
+    const env = load();
+    // Put a "-" right on the 45,000-character boundary.
+    const pad = 'x'.repeat(45000 - '{"a":"'.length);
+    const payload = JSON.stringify({ a: pad + '-02: Station', b: 'T01-02', c: "'q" });
+    expect(payload.charAt(45000)).toBe('-');
+    expect((await env.call({ action: 'saveCatalog', ...ADMIN, payload })).status).toBe('ok');
+    const rows = env.rows('Catalog').slice(1).filter(r => r && r[0]);
+    expect(rows.length).toBeGreaterThan(1);
+    for (const [, v] of rows) expect(String(v)).not.toMatch(/^[=+\-@']/);
+    expect(rows.map(r => r[1]).join('')).toBe(payload);
+  });
+});

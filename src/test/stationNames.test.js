@@ -26,3 +26,14 @@ describe('Bus Tracker names per model', () => {
     expect(stationDisplayNames({ ...s, names: { kec: 'Own' } }).kdc).toBe(builtIn);
   });
 });
+
+describe('Bus Tracker base name typed in Catalog Admin', () => {
+  it('beats the built-in per-model names once edited, and not before', () => {
+    const s = { code: 'T01-09-EE', name: 'Typed name', line: 'TRIM', models: ['KDC', 'KEC'] };
+    expect(stationDisplayNames(s).kdc).not.toBe('Typed name');
+    const edited = stationDisplayNames({ ...s, nameEdited: true });
+    expect([edited.kdc, edited.kec]).toEqual(['Typed name', 'Typed name']);
+    // A per-model name still wins over the typed base name.
+    expect(stationDisplayNames({ ...s, nameEdited: true, names: { kec: 'Own' } }).kec).toBe('Own');
+  });
+});

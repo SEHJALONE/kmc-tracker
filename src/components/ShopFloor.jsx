@@ -60,7 +60,7 @@ const SHOP_TABS = [
   { id: 'reports', label: 'Station reports', short: 'Reports', icon: 'report' },
 ];
 
-export default function ShopFloor({ role, assignedStations, assignedLines, onBack }) {
+export default function ShopFloor({ role, assignedStations, assignedLines, onBack, catalog = null }) {
   const [tasks, setTasks] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -91,7 +91,7 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
   if (watched) return (
     <div style={{ maxWidth: 1120, margin: '0 auto', padding: '20px 16px 60px', color: 'var(--text-primary)' }}>
       <style>{TASK_RUNNER_CSS}</style>
-      <TaskRunning task={watched} readOnly onBack={() => setWatching(null)} onUpdate={() => {}} onClose={() => {}} onDiscard={() => {}} />
+      <TaskRunning task={watched} catalog={catalog} readOnly onBack={() => setWatching(null)} onUpdate={() => {}} onClose={() => {}} onDiscard={() => {}} />
     </div>
   );
 

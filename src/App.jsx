@@ -436,7 +436,7 @@ export default function App() {
   );
 
   if (mode === 'shop-floor') return (
-    <ShopFloor role={role} assignedStations={assignedStations} assignedLines={assignedLines} onBack={() => setMode('home')} />
+    <ShopFloor role={role} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalogLoaded ? catalog : null} onBack={() => setMode('home')} />
   );
 
   if (mode === 'access-requests') return (

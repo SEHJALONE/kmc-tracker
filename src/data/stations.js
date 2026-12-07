@@ -317,10 +317,13 @@ export function stationDisplayNames(station) {
   const kf = kecNameFamily(station?.line);
   // Names an admin set per model in Catalog Admin (station.names) win.
   const own = station?.names && typeof station.names === 'object' ? station.names : {};
+  // A Name an admin typed in Catalog Admin (nameEdited) beats the built-in
+  // per-model names below; it used to be hidden behind them for these codes.
+  const b = station?.nameEdited && base ? {} : m;
   const names = {
-    evs: own.evs || m.evs || base,
-    kdc: own.kdc || m.kdc || base,
-    kec: own.kec || (kf ? (m[kf] || base) : (m.kec || base)),
+    evs: own.evs || b.evs || base,
+    kdc: own.kdc || b.kdc || base,
+    kec: own.kec || (kf ? (b[kf] || base) : (b.kec || base)),
   };
   const used = (Array.isArray(station?.models) && station.models.length ? station.models : FAMILIES)
     .map(f => names[f.toLowerCase()]).filter(Boolean);

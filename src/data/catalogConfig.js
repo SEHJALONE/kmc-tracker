@@ -27,6 +27,7 @@ export const EMPTY_CATALOG = {
   lineModels: {},    // travel-card line model gating  { "Line Label": ["EVS"] }
   stationModels: {}, // travel-card station model gating { CODE: ["KDC"] }
   sharedStations: {}, // stations kept the same for some models { CODE: ["EVS","KEC"] } (utils/modelOverrides.js)
+  keptProcessEdits: {}, // built-in processes whose banner an admin closed to keep their own edits { trim: true, ee: true, chassis: true, paint: true }
   dwi: {},           // digital work instructions  { CODE: { title, revision, reference, description, warnings[], steps[], parts[], modelUrl, variants: { KDC?: { steps, parts, warnings, modelUrl }, EVS?: {...} } } }
   departments: null, // departments and their lines/divisions [ { name, units: [] } ] | null = defaults (data/departments.js)
   projectProcesses: {}, // other (non-bus) projects: lines, stations, picture  { ID: {...} } (data/projectProcess.js)
@@ -48,6 +49,7 @@ export function normalizeCatalog(raw) {
     lineModels:    raw.lineModels && typeof raw.lineModels === 'object' ? raw.lineModels : {},
     stationModels: raw.stationModels && typeof raw.stationModels === 'object' ? raw.stationModels : {},
     sharedStations: raw.sharedStations && typeof raw.sharedStations === 'object' ? raw.sharedStations : {},
+    keptProcessEdits: raw.keptProcessEdits && typeof raw.keptProcessEdits === 'object' && !Array.isArray(raw.keptProcessEdits) ? raw.keptProcessEdits : {},
     dwi:           raw.dwi && typeof raw.dwi === 'object' ? raw.dwi : {},
     projectVins:   raw.projectVins && typeof raw.projectVins === 'object' ? raw.projectVins : {},
     departments:   Array.isArray(raw.departments) ? raw.departments : null,

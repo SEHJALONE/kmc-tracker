@@ -308,8 +308,21 @@ function TaskClock({ task, now }) {
 
 // ── Running task ──────────────────────────────────────────────────────────────
 // readOnly: a supervisor watching someone else's task (no ticking, no buttons).
-export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOnly = false, myName = '' }) {
+export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOnly = false, myName = '', catalog = null }) {
   const live = useNow(1000);
+  // The station's name as the catalog has it now (a rename after the task was
+  // started shows straight away); the name saved with the task otherwise.
+  const stationName = useMemo(() => {
+    const kind = modelKindOf(task.busModel);
+    let label = task.station || '';
+    if (catalog && task.stationCode && !isOtherTask(task)) {
+      const tc = resolveTcCatalog(catalog);
+      const ln = tc.lineForStation(task.stationCode, task.busModel, task.line || '');
+      const cur = ln && tc.stationsFor(ln, task.busModel).find(s => sameStationCode(codeOf(s), task.stationCode));
+      if (cur) label = cur;
+    }
+    return stationLabelForModel(label, kind).replace(/^[^:]+:\s*/, '');
+  }, [catalog, task.station, task.stationCode, task.busModel, task.line]);
   // A closed task's clock stops where it was closed.
   const now = task.status === 'closed' && task.closedAt ? new Date(task.closedAt).getTime() : live;
   const [confirming, setConfirming] = useState(null);   // activity name awaiting confirm
@@ -342,7 +355,7 @@ export function TaskRunning({ task, onUpdate, onClose, onDiscard, onBack, readOn
       <div style={card}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
           <span style={{ fontFamily: 'inherit', fontWeight: 800, color: 'var(--accent-text)', fontSize: 15 }}>{task.stationCode}</span>
-          <span style={{ fontSize: 13, color: 'var(--text-heading)', fontWeight: 600 }}>{stationLabelForModel(task.station, modelKindOf(task.busModel)).replace(/^[^:]+:\s*/, '')}</span>
+          <span style={{ fontSize: 13, color: 'var(--text-heading)', fontWeight: 600 }}>{stationName}</span>
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 14 }}>
           {task.busModel ? `${task.busModel} · ` : ''}<span style={{ fontFamily: 'inherit' }}>{task.vins?.length > 1 ? task.vins.join(' · ') : task.vin}</span> · {task.project}

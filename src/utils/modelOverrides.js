@@ -14,6 +14,8 @@
 // it. Editing for one model writes its slot. Other models reading the same slot
 // get their own copy first, unless they are ticked, so they keep what they had.
 import { resolveTcCatalog, codeOf } from './tcCatalog';
+import { canonicalStationCode } from '../data/stations';
+import { stationLabelForModel } from '../data/travelCardSeed';
 
 export const KINDS = ['EVS', 'KDC', 'KEC'];
 export const FIELDS = ['acts', 'res'];
@@ -156,6 +158,20 @@ export function renameForModels(draft, { code, kind, line, name, also = [] }) {
   }
   for (const ln of lines) {
     draft.tcLines[ln] = (draft.tcLines[ln] || []).map(s => (codeOf(s) === code ? `${code}: ${name}` : s));
+  }
+  // Every model whose card now shows the new name gets it on the Bus Tracker
+  // too (station.names, the same boxes as the Stations tab), so the two agree.
+  const key = Object.keys(draft.stations || {}).find(k => canonicalStationCode(k) === canonicalStationCode(code));
+  if (key) {
+    const st = { ...draft.stations[key] };
+    const names = { ...(st.names || {}) };
+    for (const k of KINDS) {
+      if (!lines.has(lineFor(tc, code, k, line))) continue;
+      const shown = stationLabelForModel(`${code}: ${name}`, k).replace(/^[^:]+:\s*/, '').trim();
+      if (shown) names[k.toLowerCase()] = shown; else delete names[k.toLowerCase()];
+    }
+    if (Object.keys(names).length) st.names = names; else delete st.names;
+    draft.stations = { ...draft.stations, [key]: st };
   }
   return draft;
 }

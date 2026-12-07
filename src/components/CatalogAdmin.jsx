@@ -1,4 +1,5 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
+import { normalizeCatalog } from '../data/catalogConfig';
 import DepartmentsTab from './catalog/DepartmentsTab';
 import { departmentsFrom, normalizeDepartments } from '../data/departments';
 import { SEED_LINES, SEED_STATIONS, stationDisplayNames } from '../data/stations';
@@ -84,10 +85,25 @@ function buildInitial(catalog) {
     lineModels: { ...LINE_MODELS, ...(catalog.lineModels || {}) },
     stationModels: { ...STATION_MODELS, ...(catalog.stationModels || {}) },
     sharedStations: { ...(catalog.sharedStations || {}) },
+    keptProcessEdits: { ...(catalog.keptProcessEdits || {}) },
     dwi: catalog.dwi && typeof catalog.dwi === 'object' ? catalog.dwi : {},
     projectVins,
     departments: departmentsFrom(catalog).map(d => ({ name: d.name, units: [...d.units] })),
   };
+}
+
+// The parts of a catalog this editor saves over, as one comparable string (keys
+// sorted). VINs and other projects' processes are left out: a save merges those
+// with the live ones instead of replacing them.
+const OWNED_KEYS = ['projects', 'lines', 'stations', 'tcLines', 'acts', 'res', 'lineModels', 'stationModels', 'sharedStations', 'keptProcessEdits', 'dwi', 'departments'];
+function stable(v) {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
+}
+export function catalogSnapshot(cat) {
+  const n = normalizeCatalog(cat);
+  return stable(Object.fromEntries(OWNED_KEYS.map(k => [k, n[k]])));
 }
 
 // Same values as the shared classes in src/styles/design.css (.kmc-overlay,
@@ -152,6 +168,16 @@ function CatalogEditor({ catalog, saveCatalog, saving, listCatalogBackups, resto
   // (Not window.confirm: some browsers and the in-app browser block pop-ups,
   // which silently cancelled every save.)
   const [confirmSave, setConfirmSave] = useState(null);
+  // Closing with unsaved edits asks first: a click outside the panel used to
+  // drop every edit (renamed stations included) without a word.
+  const [confirmClose, setConfirmClose] = useState(false);
+  const requestClose = () => { if (dirty) setConfirmClose(true); else onClose(); };
+  // The catalog this editor started from (or last saved). If the live one has
+  // moved on since, another admin saved meanwhile, and Save all would quietly
+  // put their changes back: ask first.
+  const opened = useRef(null);
+  if (opened.current === null) opened.current = catalogSnapshot(catalog);
+  const [conflict, setConflict] = useState(false);
 
   const touch = (updater) => { setDraft(prev => { const next = updater(structuredCloneSafe(prev)); return next; }); setDirty(true); };
 
@@ -160,7 +186,7 @@ function CatalogEditor({ catalog, saveCatalog, saving, listCatalogBackups, resto
     [draft.lines]
   );
 
-  async function handleSave(confirmed = false) {
+  async function handleSave(confirmed = false, overwrite = false) {
     if (!getSession()) console.warn('Catalog save: no session token in this browser - the server will refuse.');
     // Operators fill Travel Cards against the live catalog. Anything this save
     // would take away from them has to be confirmed, line by line.
@@ -184,23 +210,30 @@ function CatalogEditor({ catalog, saveCatalog, saving, listCatalogBackups, resto
       lineModels: draft.lineModels,
       stationModels: draft.stationModels,
       sharedStations: draft.sharedStations,
+      keptProcessEdits: draft.keptProcessEdits,
       dwi: draft.dwi,
       projectVins: draft.projectVins,   // replaced below with the server's lists merged in
       // A non-system-admin cannot see this tab; keep what is saved as it is.
       departments: role === 'systemadmin' ? normalizeDepartments(draft.departments) : (catalog.departments ?? null),
     };
     const live = await readLiveCatalog();
+    if (!overwrite && live && catalogSnapshot(live) !== opened.current) {
+      setConflict(true); setConfirmClose(false);
+      setStatus('Not saved yet - someone else saved the catalog after you opened it.');
+      return;
+    }
+    setConflict(false);
     payload.projectVins = mergeProjectVins(openedVins, draft.projectVins, live?.projectVins || null);
     // Other projects' processes are edited in Other Projects, not here: keep the live ones.
     payload.projectProcesses = mergeProjectProcesses(live?.projectProcesses, catalog.projectProcesses);
     const r = await saveCatalog(payload);
-    if (r?.ok) { setStatus('Saved - visible to everyone.'); setDirty(false); }
+    if (r?.ok) { opened.current = catalogSnapshot(payload); setStatus('Saved - visible to everyone.'); setDirty(false); setConfirmClose(false); }
     else if (r?.error === 'unauthorized') setStatus('Not saved - the server refused this sign-in (no valid session, or the account is not systemadmin/useradmin). Sign out, sign in again as systemadmin or useradmin, then Save all.');
     else setStatus('Not saved' + (r?.error ? ` (${r.error})` : '') + '. Try again.');
   }
 
   return (
-    <div style={overlay} onClick={onClose}>
+    <div style={overlay} onClick={requestClose}>
       <div style={panel} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px', borderBottom: '1px solid var(--border)' }}>
@@ -209,8 +242,34 @@ function CatalogEditor({ catalog, saveCatalog, saving, listCatalogBackups, resto
           <div style={{ flex: 1 }} />
           {status && <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{status}</span>}
           <button style={btnAccent} disabled={saving || !dirty || !!confirmSave} onClick={() => handleSave(false)}>{saving ? 'Saving…' : 'Save all'}</button>
-          <button style={btn} onClick={onClose}>Close</button>
+          <button style={btn} onClick={requestClose}>Close</button>
         </div>
+
+        {conflict && (
+          <div role="alertdialog" aria-label="Catalog changed" style={{ margin: '12px 18px 0', border: '1px solid rgba(239,68,68,0.45)', background: 'rgba(239,68,68,0.08)', borderRadius: 12, padding: '12px 14px' }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-heading)', marginBottom: 6 }}>Someone else saved the catalog while you had it open</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
+              Saving now puts back everything as you see it here, so their changes are lost. To keep both, close without saving,
+              open Catalog Admin again (it then shows their changes) and redo your edits.
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button style={btn} onClick={() => { setConflict(false); setStatus(''); }}>Cancel</button>
+              <button style={btn} disabled={saving} onClick={() => handleSave(true, true)}>Save anyway and replace their changes</button>
+            </div>
+          </div>
+        )}
+
+        {confirmClose && (
+          <div role="alertdialog" aria-label="Unsaved changes" style={{ margin: '12px 18px 0', border: '1px solid rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)', borderRadius: 12, padding: '12px 14px' }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-heading)', marginBottom: 6 }}>You have changes that are not saved</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>Nothing reaches the Travel Card or the Bus Tracker until you press Save all. Closing now throws these changes away.</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button style={btnAccent} disabled={saving} onClick={() => handleSave(false)}>Save all</button>
+              <button style={btn} onClick={() => setConfirmClose(false)}>Keep editing</button>
+              <button style={btn} onClick={onClose}>Close without saving</button>
+            </div>
+          </div>
+        )}
 
         {confirmSave && (
           <div role="alertdialog" aria-label="Confirm save" style={{ margin: '12px 18px 0', border: '1px solid rgba(239,68,68,0.45)', background: 'rgba(239,68,68,0.08)', borderRadius: 12, padding: '12px 14px' }}>
@@ -337,6 +396,22 @@ function ProjectsTab({ draft, touch }) {
   );
 }
 
+// A question asked inside the panel, not with confirm(): pop-ups are blocked in
+// the in-app browser and some others, and a blocked confirm() reads as Cancel.
+// ask: { text, ok, run } | null
+function AskBar({ ask, setAsk }) {
+  if (!ask) return null;
+  return (
+    <div role="alertdialog" style={{ border: '1px solid rgba(255,154,10,0.45)', background: 'rgba(255,154,10,0.08)', borderRadius: 12, padding: '12px 14px', margin: '0 0 12px' }}>
+      <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5, marginBottom: 10 }}>{ask.text}</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button style={btnAccent} onClick={() => { const run = ask.run; setAsk(null); run(); }}>{ask.ok}</button>
+        <button style={btn} onClick={() => setAsk(null)}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 // ── Backups (server-side catalog snapshots) ─────────────────────────────────
 // Every save (see APPS_SCRIPT_CATALOG.md's saveCatalog_) snapshots whatever
 // was in the Catalog tab before overwriting it, so a bad save is always one
@@ -346,6 +421,7 @@ function BackupsTab({ listCatalogBackups, restoreCatalogBackup }) {
   const [backups, setBackups] = useState(null); // null = not loaded yet
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState('');
+  const [ask, setAsk] = useState(null);
 
   const load = async () => {
     setLoading(true); setStatus('');
@@ -355,8 +431,12 @@ function BackupsTab({ listCatalogBackups, restoreCatalogBackup }) {
     else setStatus('' + (r.error || 'Could not load backups.'));
   };
 
-  const restore = async (id) => {
-    if (!confirm(`Restore the catalog to the snapshot from ${id}?\n\nThe current live catalog will be backed up first, so this can be undone.`)) return;
+  const restore = (id) => setAsk({
+    text: `Restore the catalog to the snapshot from ${id}? The current live catalog is backed up first, so this can be undone.`,
+    ok: 'Restore',
+    run: () => doRestore(id),
+  });
+  const doRestore = async (id) => {
     setStatus('Restoring…');
     const r = await restoreCatalogBackup(id);
     if (r.ok) { setStatus(`Restored ${id} (${r.rows} rows). Reopen Catalog Admin to see it reflected.`); load(); }
@@ -366,6 +446,7 @@ function BackupsTab({ listCatalogBackups, restoreCatalogBackup }) {
   return (
     <div>
       <div style={sectionHd}>Catalog backups - snapshotted automatically before every save</div>
+      <AskBar ask={ask} setAsk={setAsk} />
       <button style={btn} onClick={load} disabled={loading}>{loading ? 'Loading…' : (backups === null ? 'Load backups' : 'Refresh')}</button>
       {status && <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 8 }}>{status}</div>}
       {backups !== null && (
@@ -569,7 +650,7 @@ function StationsTab({ draft, touch, lineOptions }) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8, marginBottom: 8 }}>
               <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>Name
-                <input style={inp} value={s.name || ''} onChange={e => upd(code, 'name', e.target.value)} />
+                <input style={inp} value={s.name || ''} onChange={e => { const v = e.target.value; touch(d => { d.stations[code].name = v; d.stations[code].nameEdited = true; return d; }); }} />
               </label>
               <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>Line
                 <select style={inp} value={s.line || ''} onChange={e => upd(code, 'line', e.target.value)}>
@@ -741,6 +822,7 @@ function DWITab({ draft, touch }) {
   const [selCode,    setSelCode]    = useState(codes[0] || '');
   const [newCode,    setNewCode]    = useState('');
   const [variantTab, setVariantTab] = useState('Common'); // 'Common' | 'KDC' | 'EVS'
+  const [ask, setAsk] = useState(null);
 
   const wi = dwi[selCode] || null;
 
@@ -846,6 +928,7 @@ function DWITab({ draft, touch }) {
         Assign work instructions to station codes. Steps, parts, and warnings can be shared (Common) or defined per bus model (KDC / EVS). Model-specific content overrides Common when a worker opens the Travel Card for that model.
       </p>
 
+      <AskBar ask={ask} setAsk={setAsk} />
       {/* Station selector */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18, alignItems: 'center' }}>
         <select value={selCode} onChange={e => { setSelCode(e.target.value); setVariantTab('Common'); }} style={{ ...inputSx, maxWidth: 160, flex: '0 0 auto' }}>
@@ -857,7 +940,7 @@ function DWITab({ draft, touch }) {
           <button style={btnAccent} onClick={addStation}>+ Add Station</button>
         </div>
         {selCode && (
-          <button style={{ ...btn, color: '#dc2626', borderColor: '#dc262644' }} onClick={() => { if (window.confirm(`Remove DWI for ${selCode}?`)) removeStation(selCode); }}>
+          <button style={{ ...btn, color: '#dc2626', borderColor: '#dc262644' }} onClick={() => { const c = selCode; setAsk({ text: `Remove the work instructions for ${c}?`, ok: `Remove ${c}`, run: () => removeStation(c) }); }}>
             Remove {selCode}
           </button>
         )}
@@ -916,7 +999,7 @@ function DWITab({ draft, touch }) {
             {!isCommon && wi.variants?.[variantTab] && (
               <button
                 style={{ ...btn, marginLeft: 'auto', color: '#dc2626', borderColor: '#dc262644', fontSize: 12 }}
-                onClick={() => { if (window.confirm(`Clear ${variantTab}-specific overrides for ${selCode}? Workers will fall back to Common content.`)) clearVariant(variantTab); }}
+                onClick={() => { const v = variantTab; setAsk({ text: `Clear the ${v}-specific overrides for ${selCode}? Workers fall back to the Common content.`, ok: `Clear ${v} overrides`, run: () => clearVariant(v) }); }}
               >
                 Clear {variantTab} overrides
               </button>
