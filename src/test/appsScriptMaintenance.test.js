@@ -61,6 +61,10 @@ describe('maintenance on the server', () => {
     expect((await create(sue)).job).toMatchObject({ status: 'received', approvedBy: 'Sue Super' });
   });
 
+  it('approves the maintenance engineer\'s own request on sending', async () => {
+    expect((await create(chief)).job).toMatchObject({ status: 'received', approvedBy: 'Mary Maint' });
+  });
+
   it('lets only maintenance supervisors issue work orders, numbered by month', async () => {
     const a = (await create(sue)).job, b = (await create(sue)).job;
     expect((await act(tech, a.id, 'order', {})).message).toBe('not-allowed');

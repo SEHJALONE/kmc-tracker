@@ -5,20 +5,8 @@ import { SEED_LINES, SEED_STATIONS } from '../data/stations';
 import { useAccessRequests } from '../hooks/useAccessRequests';
 import { useDynamicUsers } from '../hooks/useDynamicUsers';
 import TabBar from './ui/TabBar';
-
-const ROLE_OPTIONS = [
-  { value: 'user',       label: 'General User',  desc: 'Assigned to one or more stations - travel card prefilled & locked' },
-  { value: 'supervisor', label: 'Supervisor',     desc: 'Reviews travel cards for assigned stations' },
-  // Manager removed from selection for now — role + its review logic stay
-  // intact in code in case it's needed again later.
-  { value: 'director',   label: 'Director',       desc: 'Reviews travel cards across all lines' },
-  { value: 'useradmin',  label: 'User Admin',     desc: 'Manages users, no system settings' },
-];
-
-const ROLE_COLOR = {
-  user: '#10b981', supervisor: '#f59e0b', manager: '#6366f1',
-  director: '#0ea5e9', useradmin: '#a855f7',
-};
+import RolePicker from './RolePicker';
+import { ROLES, needsStation, roleLabel, splitRoles } from '../data/roles';
 
 // Build a map: lineId → array of station codes, sorted by order
 function buildStationsByLine() {
@@ -80,17 +68,13 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
 
   // Grant form state
   const [form, setForm] = useState({
-    username: '', role: 'user',
+    username: '', role: 'user', held: ['user'],
     assignedStation: '',     // user: one station code
     assignedLines: {},       // manager: { [lineId]: true }
     assignedStations: {},    // supervisor: { [code]: true }
     stationLine: '',         // user: line filter for station picker
     supervisorLines: {},     // supervisor: { [lineId]: true } — which lines to show stations for
     canAccessTracker: true,  // whether this account can open the Bus Tracker module
-    ceeAccess: false,        // supplementary role, independent of the primary role above
-    cadAccess: false,        // supplementary role: CAD Engineer (station drawings)
-    typeApprovalAccess: false, // supplementary role: Type Approvals (VIN register)
-    otherLinesAccess: false, // supplementary role: may pick another line's job orders
   });
 
   function setF(k, v) { setForm(f => ({ ...f, [k]: v })); }
@@ -115,12 +99,9 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
 
     setForm({
       username: req.username || '', role: 'user',
+      held: ['user', req.ceeInterest && 'cee', req.typeApprovalInterest && 'typeapproval'].filter(Boolean),
       assignedStation: '', assignedLines: {}, assignedStations: preselectedStations,
       stationLine: preselectedStationLine, supervisorLines: preselectedLines, canAccessTracker: true,
-      ceeAccess: !!req.ceeInterest,
-      cadAccess: false,
-      typeApprovalAccess: !!req.typeApprovalInterest,
-      otherLinesAccess: false,
     });
   }
 
@@ -134,6 +115,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
   async function handleApprove() {
     if (!form.username.trim()) return alert('Username is required.');
     if (!selected.password) return alert('This request has no password set. Ask the applicant to resubmit.');
+    if (!form.held.length) return alert('Tick at least one role.');
     if (form.role === 'supervisor') {
       const picked = Object.keys(form.assignedStations).filter(k => form.assignedStations[k]);
       if (!picked.length) return alert('Assign at least one station to this supervisor.');
@@ -142,7 +124,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
       const pickedLines = Object.keys(form.assignedLines).filter(k => form.assignedLines[k]);
       if (!pickedLines.length) return alert('Select at least one line for this manager.');
     }
-    if (form.role === 'user') {
+    if (needsStation(form.held)) {
       const pickedU = Object.keys(form.assignedStations).filter(k => form.assignedStations[k]);
       if (!pickedU.length) return alert('Assign at least one station to this user.');
     }
@@ -171,9 +153,8 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
       assignedLines:    form.role === 'manager'    ? Object.keys(form.assignedLines).filter(k => form.assignedLines[k]) : [],
       assignedStations: (form.role === 'supervisor' || form.role === 'user') ? assignedStationCodes : [],
       canAccessTracker: form.canAccessTracker,
-      // Supplementary roles on top of the primary role above — see the
-      // DYNAMIC_USERS_HEADERS "roles" comment in APPS_SCRIPT_CATALOG.md.
-      roles: [form.ceeAccess && 'cee', form.cadAccess && 'cadeng', form.typeApprovalAccess && 'typeapproval', form.otherLinesAccess && 'otherlines'].filter(Boolean),
+      // The other ticked roles: see the DYNAMIC_USERS_HEADERS "roles" comment.
+      roles: splitRoles(form.held).roles,
     };
 
     const result = await createUser(newUser);
@@ -298,7 +279,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: '100%' }}>
           {displayed.map(req => {
             const statusColor = req.status === 'approved' ? GR : req.status === 'denied' ? R : AM;
-            const rc = ROLE_COLOR[req.assignedRole] || AM;
+            const rc = ROLES.find(r => r.value === req.assignedRole)?.color || AM;
             return (
               <div key={req.id} style={{
                 border: `1px solid ${border}`, borderRadius: 10, padding: '14px 18px',
@@ -316,7 +297,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
                     </span>
                     {req.assignedRole && (
                       <span style={{ fontSize: 12, background: `${rc}15`, color: rc, border: `1px solid ${rc}40`, borderRadius: 20, padding: '2px 8px', fontWeight: 700 }}>
-                        {ROLE_OPTIONS.find(r => r.value === req.assignedRole)?.label || req.assignedRole}
+                        {roleLabel(req.assignedRole)}
                       </span>
                     )}
                   </div>
@@ -401,31 +382,10 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
               <div style={{ fontSize: 12, color: dim, marginTop: 4, fontFamily: fm }}>Password was set by the applicant during sign-up.</div>
             </div>
 
-            {/* Role selector — cards */}
-            <div style={{ marginBottom: 16 }}>
-              <label style={lbl}>Assign Role</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {ROLE_OPTIONS.map(r => {
-                  const rc = ROLE_COLOR[r.value];
-                  const sel = form.role === r.value;
-                  return (
-                    <button key={r.value} onClick={() => setForm(f => ({ ...f, role: r.value, assignedStation: '', assignedLines: {}, assignedStations: {}, stationLine: '', supervisorLines: {} }))} style={{
-                      display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left',
-                      padding: '10px 14px', borderRadius: 10, cursor: 'pointer',
-                      background: sel ? `${rc}12` : (isDark ? 'rgba(255,255,255,0.02)' : '#f8fafc'),
-                      border: `1px solid ${sel ? rc + '50' : border}`,
-                      transition: 'all 0.15s',
-                    }}>
-                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: sel ? rc : dim, flexShrink: 0 }} />
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: sel ? rc : text, fontFamily: fm }}>{r.label}</div>
-                        <div style={{ fontSize: 12, color: dim, fontFamily: fm, marginTop: 1 }}>{r.desc}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <RolePicker held={form.held} onChange={held => {
+              const { role } = splitRoles(held);
+              setForm(f => ({ ...f, held, role, ...(role !== f.role ? { assignedStation: '', assignedLines: {}, assignedStations: {}, stationLine: '', supervisorLines: {} } : {}) }));
+            }} />
 
             {/* ── Role-specific assignment ── */}
 
@@ -617,70 +577,6 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
                 <span style={{ fontSize: 13, color: text }}>Bus Tracker access</span>
                 <span style={{ fontSize: 12, color: dim, marginLeft: 'auto' }}>
                   {form.canAccessTracker ? 'Can open the Bus Tracker module' : 'Bus Tracker hidden - Travel Card only'}
-                </span>
-              </label>
-              <label style={{
-                display: 'flex', alignItems: 'center', gap: 10,
-                padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
-                border: `1px solid ${inpBor}`, background: inpBg, marginTop: 8,
-              }}>
-                <input
-                  type="checkbox"
-                  checked={form.ceeAccess}
-                  onChange={() => setForm(f => ({ ...f, ceeAccess: !f.ceeAccess }))}
-                  style={{ accentColor: R, width: 14, height: 14 }}
-                />
-                <span style={{ fontSize: 13, color: text }}>Cost Estimations Engineer (CEE) access</span>
-                <span style={{ fontSize: 12, color: dim, marginLeft: 'auto' }}>
-                  Supplementary - added on top of the role above
-                </span>
-              </label>
-              <label style={{
-                display: 'flex', alignItems: 'center', gap: 10,
-                padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
-                border: `1px solid ${inpBor}`, background: inpBg, marginTop: 8,
-              }}>
-                <input
-                  type="checkbox"
-                  checked={form.cadAccess}
-                  onChange={() => setForm(f => ({ ...f, cadAccess: !f.cadAccess }))}
-                  style={{ accentColor: R, width: 14, height: 14 }}
-                />
-                <span style={{ fontSize: 13, color: text }}>CAD Engineer (station drawings) access</span>
-                <span style={{ fontSize: 12, color: dim, marginLeft: 'auto' }}>
-                  Can upload, download and calibrate drawings
-                </span>
-              </label>
-              <label style={{
-                display: 'flex', alignItems: 'center', gap: 10,
-                padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
-                border: `1px solid ${inpBor}`, background: inpBg, marginTop: 8,
-              }}>
-                <input
-                  type="checkbox"
-                  checked={form.typeApprovalAccess}
-                  onChange={() => setForm(f => ({ ...f, typeApprovalAccess: !f.typeApprovalAccess }))}
-                  style={{ accentColor: R, width: 14, height: 14 }}
-                />
-                <span style={{ fontSize: 13, color: text }}>Type Approvals (VIN register) access</span>
-                <span style={{ fontSize: 12, color: dim, marginLeft: 'auto' }}>
-                  Supplementary - added on top of the role above
-                </span>
-              </label>
-              <label style={{
-                display: 'flex', alignItems: 'center', gap: 10,
-                padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
-                border: `1px solid ${inpBor}`, background: inpBg, marginTop: 8,
-              }}>
-                <input
-                  type="checkbox"
-                  checked={form.otherLinesAccess}
-                  onChange={() => setForm(f => ({ ...f, otherLinesAccess: !f.otherLinesAccess }))}
-                  style={{ accentColor: R, width: 14, height: 14 }}
-                />
-                <span style={{ fontSize: 13, color: text }}>Work on other lines (job orders)</span>
-                <span style={{ fontSize: 12, color: dim, marginLeft: 'auto' }}>
-                  Can pick another line's job orders, besides their own
                 </span>
               </label>
             </div>

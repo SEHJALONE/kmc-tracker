@@ -1,5 +1,6 @@
 import ThemeSwitch from './ui/ThemeSwitch';
 import Avatar from './ui/Avatar';
+import { usesTravelCard } from '../data/roles';
 
 // Home: one picture card per module the signed-in person can open. A badge on a
 // card is work waiting there (open Start/End tasks, cards to review).
@@ -40,7 +41,7 @@ export default function HomeScreen({
   const { openTasks = 0, toReview = 0, awaitingReview = 0 } = counts;
 
   const cards = [
-    { name: 'Travel Card', what: 'Start a station job or file a card', onClick: onSelectTravelCard, img: [BUS(1), BUS(3)], tint: '#d6177a',
+    usesTravelCard(role) && { name: 'Travel Card', what: 'Start a station job or file a card', onClick: onSelectTravelCard, img: [BUS(1), BUS(3)], tint: '#d6177a',
       count: openTasks ? plural(openTasks, 'open task') : null },
     canAccessTracker && { name: 'Bus Tracker', what: 'Line tracker, reports, dashboard', onClick: onSelectTracker, img: [BUS(2), BUS(4)], tint: '#6b1fb0' },
     isGeneralUser && onSelectMySubmissions && { name: 'My Submissions', what: 'Status of the cards you filed', onClick: onSelectMySubmissions, img: [BUS(4), BUS(2)], tint: '#0e7490',

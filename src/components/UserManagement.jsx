@@ -5,30 +5,8 @@ import { StatTile } from './ui/Charts';
 import { SEED_LINES, SEED_STATIONS } from '../data/stations';
 import { useDynamicUsers } from '../hooks/useDynamicUsers';
 import { useDepartments } from '../data/departments';
-
-// Manager removed from selection for now — kept out of the picker, but any
-// existing manager-role user still displays fine (falls back to the color/
-// label lookups' defaults) and their review logic stays intact in code.
-const ROLE_OPTIONS = [
-  { value: 'user',       label: 'General User',  color: '#10b981' },
-  { value: 'supervisor', label: 'Supervisor',     color: '#f59e0b' },
-  { value: 'director',   label: 'Director',       color: '#0ea5e9' },
-  { value: 'useradmin',  label: 'User Admin',     color: '#a855f7' },
-  { value: 'cee',        label: 'Cost Estimations Engineer', color: '#0f766e' },
-  { value: 'cadeng',     label: 'CAD Engineer', color: '#0369a1' },
-];
-
-// Supplementary roles a user can hold ON TOP OF their primary Role above —
-// e.g. a Supervisor who's also a Cost Estimations Engineer. Additive only;
-// every other role check in the app still looks at the primary `role` field.
-const SUPPLEMENTARY_ROLE_OPTIONS = [
-  { value: 'cee', label: 'Cost Estimations Engineer', color: '#0f766e' },
-  { value: 'cadeng', label: 'CAD Engineer (station drawings)', color: '#0369a1' },
-  { value: 'typeapproval', label: 'Type Approvals (VIN register)', color: '#4338ca' },
-  { value: 'otherlines', label: 'Work on other lines (job orders)', color: '#b45309' },
-  { value: 'mainttech', label: 'Maintenance technician', color: '#0e7490' },
-  { value: 'maintsup', label: 'Maintenance supervisor', color: '#15803d' },
-];
+import RolePicker from './RolePicker';
+import { ROLES, heldRoles, needsStation, roleLabel, splitRoles } from '../data/roles';
 
 function buildStationsByLine() {
   const map = {};
@@ -139,7 +117,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
       // Missing/undefined = access on (every user created before this
       // toggle existed keeps working exactly as before).
       canAccessTracker: user.canAccessTracker !== false,
-      roles: Object.fromEntries((user.roles || []).map(r => [r, true])),
+      held: heldRoles(user),
     });
   }
 
@@ -161,6 +139,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
 
   async function handleSave() {
     if (!edit) return;
+    if (!edit.held.length) return alert('Tick at least one role.');
     if (edit.role === 'supervisor') {
       const picked = Object.keys(edit.assignedStations).filter(k => edit.assignedStations[k]);
       if (!picked.length) return alert('Assign at least one station.');
@@ -169,7 +148,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
       const pickedLines = Object.keys(edit.assignedLines).filter(k => edit.assignedLines[k]);
       if (!pickedLines.length) return alert('Select at least one line for this manager.');
     }
-    if (edit.role === 'user') {
+    if (needsStation(edit.held)) {
       const pickedU = Object.keys(edit.assignedStations).filter(k => edit.assignedStations[k]);
       if (!pickedU.length) return alert('Assign at least one station to this user.');
     }
@@ -195,7 +174,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
       assignedLines:    edit.role === 'manager'    ? Object.keys(edit.assignedLines).filter(k => edit.assignedLines[k]) : [],
       assignedStations: (edit.role === 'supervisor' || edit.role === 'user') ? assignedCodes : [],
       canAccessTracker: edit.canAccessTracker,
-      roles: Object.keys(edit.roles || {}).filter(k => edit.roles[k]),
+      roles: splitRoles(edit.held).roles,
     };
     if (edit.password.length >= 8) patch.password = edit.password;
     if (edit.fullName.trim() && edit.fullName.trim() !== (selected.fullName || '')) patch.fullName = edit.fullName.trim();
@@ -297,8 +276,8 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: '100%' }}>
             {filtered.map(user => {
-              const rc = ROLE_OPTIONS.find(r => r.value === user.role)?.color || AM;
-              const rl = ROLE_OPTIONS.find(r => r.value === user.role)?.label || user.role;
+              const rc = ROLES.find(r => r.value === user.role)?.color || AM;
+              const rl = heldRoles(user).map(roleLabel).join(', ');
               return (
                 <div key={user.username} style={{
                   border: `1px solid ${border}`, borderRadius: 10, padding: '13px 18px',
@@ -347,7 +326,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
           <div style={{ border: `1px solid ${border}`, borderRadius: 10, padding: '16px 20px', background: card, marginBottom: 14 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: R, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 12, paddingBottom: 8, borderBottom: `1px solid rgba(220,38,38,0.2)`, fontFamily: fm }}>User</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <div style={{ width: 48, height: 48, borderRadius: '50%', background: `${ROLE_OPTIONS.find(r => r.value === selected.role)?.color || AM}20`, border: `2px solid ${ROLE_OPTIONS.find(r => r.value === selected.role)?.color || AM}55`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, fontWeight: 800, color: ROLE_OPTIONS.find(r => r.value === selected.role)?.color || AM, flexShrink: 0 }}>
+              <div style={{ width: 48, height: 48, borderRadius: '50%', background: `${ROLES.find(r => r.value === selected.role)?.color || AM}20`, border: `2px solid ${ROLES.find(r => r.value === selected.role)?.color || AM}55`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, fontWeight: 800, color: ROLES.find(r => r.value === selected.role)?.color || AM, flexShrink: 0 }}>
                 {selected.fullName?.[0]?.toUpperCase() || '?'}
               </div>
               <div>
@@ -418,53 +397,12 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
 
             <div style={{ fontSize: 11, fontWeight: 700, color: GR, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 14, paddingBottom: 8, borderBottom: `1px solid rgba(16,185,129,0.2)`, fontFamily: fm }}>Edit Rights & Responsibilities</div>
 
-            {/* Role selector */}
-            <div style={{ marginBottom: 16 }}>
-              <label style={lbl}>Role</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {ROLE_OPTIONS.map(r => {
-                  const sel = edit.role === r.value;
-                  return (
-                    <button key={r.value} onClick={() => { setEdit(e => ({ ...e, role: r.value, assignedStation: '', assignedLines: {}, assignedStations: {}, stationLine: '' })); setSupervisorLines({}); }} style={{
-                      display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left',
-                      padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
-                      background: sel ? `${r.color}12` : (isDark ? 'rgba(255,255,255,0.02)' : '#f8fafc'),
-                      border: `1px solid ${sel ? r.color + '50' : border}`,
-                    }}>
-                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: sel ? r.color : dim, flexShrink: 0 }} />
-                      <span style={{ fontSize: 13, fontWeight: 700, color: sel ? r.color : text, fontFamily: fm }}>{r.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Supplementary roles — additive on top of the primary Role above,
-                e.g. a Supervisor who's also a Cost Estimations Engineer. */}
-            <div style={{ marginBottom: 16 }}>
-              <label style={lbl}>Additional Roles <span style={{ textTransform: 'none', letterSpacing: 0 }}>(optional - on top of the role above)</span></label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {SUPPLEMENTARY_ROLE_OPTIONS.filter(r => r.value !== edit.role).map(r => {
-                  const checked = !!edit.roles?.[r.value];
-                  return (
-                    <label key={r.value} style={{
-                      display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer',
-                      padding: '9px 12px', borderRadius: 10,
-                      background: checked ? `${r.color}12` : (isDark ? 'rgba(255,255,255,0.02)' : '#f8fafc'),
-                      border: `1px solid ${checked ? r.color + '50' : border}`,
-                    }}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => setEdit(e => ({ ...e, roles: { ...e.roles, [r.value]: !checked } }))}
-                        style={{ width: 14, height: 14, cursor: 'pointer' }}
-                      />
-                      <span style={{ fontSize: 13, fontWeight: 700, color: checked ? r.color : text, fontFamily: fm }}>{r.label}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
+            <RolePicker held={edit.held} onChange={held => {
+              const { role } = splitRoles(held);
+              // A new level starts its station and line choices afresh.
+              if (role !== edit.role) setSupervisorLines({});
+              setEdit(e => ({ ...e, held, role, ...(role !== e.role ? { assignedStation: '', assignedLines: {}, assignedStations: {}, stationLine: '' } : {}) }));
+            }} />
 
             {/* Director info */}
             {edit.role === 'director' && (

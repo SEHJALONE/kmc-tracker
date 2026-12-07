@@ -8,7 +8,7 @@
 3. Run `setupMaintenance` once from the editor, then `checkMail` to see how much
    of today's email allowance is left.
 4. **Deploy > Manage deployments > edit > New version** (same web address).
-5. In User Management tick *Maintenance technician* or *Maintenance supervisor*
+5. In User Management tick *Maintenance technician* or *Maintenance Engineer*
    for those people; they sign in again. Then upload the equipment CSV under
    Maintenance > Machines and tools, and enter targets and the monthly budget on
    the Dashboard.

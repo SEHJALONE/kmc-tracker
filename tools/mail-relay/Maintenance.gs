@@ -159,7 +159,7 @@ function maintFill_(job, data) {
 
 // A new or resubmitted request: straight to maintenance, or to the supervisor first.
 function maintSubmit_(user, job, now) {
-  var auto = MAINT_SELF_APPROVING.indexOf(user.role) > -1;
+  var auto = MAINT_SELF_APPROVING.indexOf(user.role) > -1 || maintHas_(user, "maintsup");   // the engineer runs maintenance
   job.approvedAt = auto ? now : 0;
   job.approvedBy = auto ? job.name : "";
   job.status = auto || job.urgency === "critical" ? "received" : "sent";

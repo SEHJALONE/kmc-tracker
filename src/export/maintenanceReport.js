@@ -74,7 +74,7 @@ export function reportHtml(options, theme = 'light') {
     ${card('Requests and work orders', table(['Work order', 'Machine', 'Workshop', 'Urgency', 'Status', 'Repair', 'Cost (UGX)'],
       d.listed.map(j => [esc(j.woId || '-'), esc(j.machineName), esc(j.workshop), esc(urgencyOf(j.urgency).label), esc(STATUS[j.status]?.label || j.status),
         esc(hoursText(j.startedAt, j.completedAt)), spareTotal(j.spares).toLocaleString('en-US')]), 'Nothing in this period.'))}
-    <div class="sign" style="--sn:2" data-break><div>Prepared by (Maintenance supervisor)</div><div>Reviewed by</div></div>
+    <div class="sign" style="--sn:2" data-break><div>Prepared by (Maintenance engineer)</div><div>Reviewed by</div></div>
   </div>`;
 }
 
