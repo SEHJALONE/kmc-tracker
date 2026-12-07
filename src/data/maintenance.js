@@ -4,7 +4,6 @@
 import { parseCsv } from '../utils/csv';
 
 export const WORKSHOPS = ['Machine Shop', 'Parts Making & Welding Line', 'Chassis Line and Warehouse', 'Paint Shop', 'Trim Shop', 'QIT'];
-const WORKSHOP_CODE = { 'Machine Shop': 'MS', 'Parts Making & Welding Line': 'PW', 'Chassis Line and Warehouse': 'CW', 'Paint Shop': 'PS', 'Trim Shop': 'TS', QIT: 'QT' };
 
 export const URGENCIES = [
   { id: 'critical', label: 'Critical', note: 'Production halted', colour: '#dc2626' },
@@ -233,52 +232,68 @@ export function downtimeByWorkshop({ jobs, period, settings = DEFAULT_SETTINGS, 
 }
 
 // ---- machines -------------------------------------------------------------
-export function nextMachineId(workshop, machines) {
-  const code = WORKSHOP_CODE[workshop] || workshop.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'XX';
-  const prefix = `KMC-${code}-`;
-  const last = machines.reduce((n, m) => (m.id?.startsWith(prefix) ? Math.max(n, Number(m.id.slice(prefix.length)) || 0) : n), 0);
-  return prefix + String(last + 1).padStart(3, '0');
-}
+// A machine is known by its serial number, or by its name until it has one.
+export const machineKey = m => String(m.serial || '').trim() || String(m.name || '').trim();
+export const machineLabel = m => (m.serial ? `${m.name} (SN ${m.serial})` : m.name);
+// The serial a request was made against, if the machine had one.
+export const jobSerial = j => (j.machineId && j.machineId !== j.machineName ? j.machineId : '');
 
-export const MACHINE_CSV_HEADERS = ['Machine ID', 'Workshop', 'Equipment Name', 'Make/Model', 'Serial Number'];
+export const MACHINE_CSV_HEADERS = ['Workshop', 'Equipment Name', 'Make/Model', 'Serial Number'];
 
 export function readMachineCsv(text) {
   const [head, ...rows] = parseCsv(text);
   if (!head) return [];
   const names = head.map(h => h.toLowerCase());
   const col = (...wanted) => names.findIndex(n => wanted.some(w => n.startsWith(w)));
-  const at = { id: col('machine id', 'id'), workshop: col('workshop', 'line'), name: col('equipment', 'name'), make: col('make'), serial: col('serial') };
-  return rows.map((r, i) => ({ line: i + 2, ...Object.fromEntries(Object.entries(at).map(([k, c]) => [k, c < 0 ? '' : (r[c] || '').trim()])) }));
+  const at = { workshop: col('workshop', 'line'), name: col('equipment', 'name'), make: col('make'), serial: col('serial') };
+  return rows.map((r, i) => ({ line: i + 2, ...Object.fromEntries(Object.entries(at).map(([k, c]) => [k, c < 0 ? '' : (r[c] || '').trim()])) }))
+    .filter(r => r.workshop || r.name || r.make || r.serial);
 }
 
 const FIELDS = ['workshop', 'name', 'make', 'serial'];
-const sameName = m => `${m.workshop}|${m.name}|${m.make}|${m.serial}`.toLowerCase();
+const low = s => String(s || '').trim().toLowerCase();
+
+// Which saved machine a row is: the same serial, or the same name where one
+// of the two has no serial yet (that is how a serial gets added by upload).
+function matchOf(existing, row) {
+  if (row.serial) {
+    const bySerial = existing.find(m => low(m.serial) === low(row.serial));
+    if (bySerial) return { machine: bySerial };
+    const named = existing.filter(m => !m.serial && low(m.name) === low(row.name));
+    return named.length === 1 ? { machine: named[0] } : {};
+  }
+  const named = existing.filter(m => !m.serial && low(m.name) === low(row.name));
+  if (named.length > 1) return { why: `${named.length} machines are called "${row.name}". Give its serial number` };
+  return named.length ? { machine: named[0] } : {};
+}
 
 export function compareUpload(existing, rows) {
-  const byId = new Map(existing.map(m => [m.id, m]));
-  const known = new Map(existing.map(m => [sameName(m), m]));
-  const result = { added: [], changed: [], unchanged: [], invalid: [], repeatedSerials: [] };
-  const all = [...existing];
-  const seen = new Set();
+  const result = { added: [], changed: [], unchanged: [], invalid: [] };
+  const keys = new Map(existing.map(m => [low(m.id || machineKey(m)), m]));
+  const seen = new Map();
   for (const row of rows) {
     const workshop = WORKSHOPS.find(w => w.toLowerCase() === row.workshop.toLowerCase());
     if (!row.name || !workshop) { result.invalid.push({ ...row, why: !row.name ? 'No equipment name' : `Unknown workshop "${row.workshop}"` }); continue; }
-    if (row.id && seen.has(row.id)) { result.invalid.push({ ...row, why: `Machine ID ${row.id} is in the file twice` }); continue; }
-    const clean = { id: row.id, workshop, name: row.name, make: row.make, serial: row.serial };
-    const old = clean.id ? byId.get(clean.id) : known.get(sameName(clean));
-    if (old) {
-      clean.id = old.id;
-      (FIELDS.some(f => (old[f] || '') !== clean[f]) ? result.changed : result.unchanged).push(clean);
-      all.splice(all.findIndex(m => m.id === old.id), 1, clean);
-    } else {
-      clean.id = clean.id || nextMachineId(workshop, all);
-      result.added.push(clean);
-      all.push(clean);
+    const clean = { workshop, name: row.name, make: row.make, serial: row.serial };
+    const key = machineKey(clean);
+    if (seen.has(low(key))) {
+      result.invalid.push({ ...row, why: row.serial ? `Serial number ${key} is also on line ${seen.get(low(key))}` : `The name is also on line ${seen.get(low(key))}. Add the serial number or make the name different` });
+      continue;
     }
-    seen.add(clean.id);
+    const { machine: old, why } = matchOf(existing, clean);
+    if (why) { result.invalid.push({ ...row, why }); continue; }
+    const holder = keys.get(low(key));
+    if (holder && holder !== old) {
+      result.invalid.push({ ...row, why: row.serial ? `Serial number ${key} is already on ${holder.name}` : 'Another saved machine already has this name. Add the serial number or make the name different' });
+      continue;
+    }
+    seen.set(low(key), row.line);
+    if (old) {
+      const saved = { ...clean, id: key, was: old.id || machineKey(old) };
+      (FIELDS.some(f => (old[f] || '') !== clean[f]) ? result.changed : result.unchanged).push(saved);
+    } else {
+      result.added.push({ ...clean, id: key });
+    }
   }
-  const serials = new Map();
-  for (const m of all) if (m.serial) serials.set(m.serial, (serials.get(m.serial) || 0) + 1);
-  result.repeatedSerials = [...serials].filter(([s, n]) => n > 1 && [...result.added, ...result.changed].some(m => m.serial === s)).map(([s]) => s);
   return result;
 }

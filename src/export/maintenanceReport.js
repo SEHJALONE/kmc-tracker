@@ -4,6 +4,7 @@
 import { TOKENS, css, esc, hero, kpiBand, htmlToPdf, pill, safeName, stamp, topBar } from './reportKit';
 import {
   KPI_ROWS, WORK_TYPES, STATUS, computeKpis, downtimeByWorkshop, formatKpi, kpiStatus, spareTotal, trend, urgencyOf, weeklySummary,
+  jobSerial, machineLabel,
 } from '../data/maintenance';
 
 const FM004 = 'KMC.DPN.03/26-FM004';
@@ -37,7 +38,7 @@ export function reportData({ jobs, machines, settings, period, workshop = '', ma
     summary: weeklySummary(scope),
     trend: trend(scope),
     downtime: downtimeByWorkshop({ ...scope, jobs: jobs.filter(j => (!workshop || j.workshop === workshop) && (!machineId || j.machineId === machineId)) }),
-    scopeName: machine ? `${machine.name} (${machine.id})` : workshop || 'All workshops',
+    scopeName: machine ? machineLabel(machine) : workshop || 'All workshops',
     kind: { month: 'Monthly', quarter: 'Quarterly', year: 'Annual' }[period.type],
   };
 }
@@ -98,8 +99,8 @@ export async function downloadReportExcel(options) {
   add('Summary', [['Issues reported', s.reported], ['Resolved', s.resolved], ['Pending', s.pending], ['Completion rate %', s.completionRate ?? ''],
     ['Pending rate %', s.pendingRate ?? ''], ['Total repair time (h)', s.repairHours], ['Mean time to repair (h)', s.mttr ?? ''], [],
     ['Period', 'Reported', 'Resolved'], ...d.trend.map(b => [b.label, b.reported, b.resolved])]);
-  add('Work orders', [['Work order', 'Requested', 'Machine ID', 'Machine', 'Workshop', 'Urgency', 'Type', 'Status', 'Requested by', 'Assigned to', 'Started', 'Completed', 'Repair (h)', 'Cost (UGX)', 'Problem', 'Work done'],
-    ...d.listed.map(j => [j.woId || '', dateTime(j.requestedAt), j.machineId, j.machineName, j.workshop, urgencyOf(j.urgency).label,
+  add('Work orders', [['Work order', 'Requested', 'Serial number', 'Machine', 'Workshop', 'Urgency', 'Type', 'Status', 'Requested by', 'Assigned to', 'Started', 'Completed', 'Repair (h)', 'Cost (UGX)', 'Problem', 'Work done'],
+    ...d.listed.map(j => [j.woId || '', dateTime(j.requestedAt), jobSerial(j), j.machineName, j.workshop, urgencyOf(j.urgency).label,
       WORK_TYPES.find(w => w.id === j.workType)?.label || '', STATUS[j.status]?.label || j.status, j.name, j.technicianName || '', dateTime(j.startedAt), dateTime(j.completedAt),
       j.startedAt && j.completedAt ? Math.round((j.completedAt - j.startedAt) / 36000) / 100 : '', spareTotal(j.spares),
       [(j.chips || []).join(', '), j.problem].filter(Boolean).join('. '), j.workDone || ''])]);
@@ -119,7 +120,7 @@ export function requestFormHtml(job, theme = 'light') {
     ${topBar(t, 'Maintenance request', [FM004, date(job.requestedAt)], 'Maintenance')}
     <div class="grid2" data-break>
       ${card('Requested by', kv([['Name', job.name], ['Department', job.department], ['Email', job.email], ['Designation', job.designation], ['Date', date(job.requestedAt)], ['Time', time(job.requestedAt)]]))}
-      ${card('Equipment', kv([['Machine name', job.machineName], ['Machine ID', job.machineId], ['Workshop', job.workshop], ['Operator or custodian', job.custodian], ['Designation', job.custodianDesignation], ['Station', job.station || job.stationCode]]))}
+      ${card('Equipment', kv([['Machine name', job.machineName], ['Serial number', jobSerial(job)], ['Workshop', job.workshop], ['Operator or custodian', job.custodian], ['Designation', job.custodianDesignation], ['Station', job.station || job.stationCode]]))}
     </div>
     ${card('Problem description', note([(job.chips || []).join(', '), job.problem].filter(Boolean).join('\n')))}
     ${card('Urgency', ['critical', 'high', 'medium', 'low'].map(id => { const u = urgencyOf(id); return pill(job.urgency === id ? 'crit' : 'none', `${job.urgency === id ? '[x]' : '[  ]'} ${u.label} (${u.note})`); }).join(' '))}
@@ -135,7 +136,7 @@ export function workOrderHtml(job, theme = 'light') {
     ${topBar(t, `Maintenance work order ${job.woId}`, [FM005, date(job.orderedAt)], 'Maintenance')}
     <div class="grid2" data-break>
       ${card('Requestor', kv([['Name', job.name], ['Email', job.email], ['Designation', job.designation], ['Department', job.department]]))}
-      ${card('Machine', kv([['Machine name', job.machineName], ['Machine ID', job.machineId], ['Workshop', job.workshop], ['Station', job.station || job.stationCode]]))}
+      ${card('Machine', kv([['Machine name', job.machineName], ['Serial number', jobSerial(job)], ['Workshop', job.workshop], ['Station', job.station || job.stationCode]]))}
     </div>
     <div class="grid2" data-break>
       ${card('Order', kv([['Work order ID', job.woId], ['Order date', date(job.orderedAt)], ['Priority', urgencyOf(job.priority || job.urgency).label], ['Date needed', job.dateNeeded], ['Date returned', date(job.closedAt)]]))}

@@ -41,7 +41,7 @@ describe('maintenance screens', () => {
       await env.call({ action: 'createDynamicUser', token: 'kmcisgood', payload: JSON.stringify({ password: PW, ...u }) });
       sessions[u.username] = (await env.call({ action: 'login', username: u.username, password: PW })).session;
     }
-    await env.call({ action: 'maintMachines', session: sessions.mary, op: 'save', machines: JSON.stringify([{ id: 'KMC-TS-001', workshop: 'Trim Shop', name: 'Test press', make: 'Acme', serial: 'S-1' }]) });
+    await env.call({ action: 'maintMachines', session: sessions.mary, op: 'save', machines: JSON.stringify([{ workshop: 'Trim Shop', name: 'Test press', make: 'Acme', serial: 'S-1' }]) });
     vi.stubGlobal('fetch', async (_, options) => {
       const result = await env.call(Object.fromEntries(options.body));
       return { json: async () => result };
@@ -64,7 +64,7 @@ describe('maintenance screens', () => {
     await screen.findByText('Op One');
     expect(screen.queryByRole('tablist')).toBeNull();
     fireEvent.change(screen.getByLabelText('Workshop'), { target: { value: 'Trim Shop' } });
-    fireEvent.change(screen.getByLabelText('Machine'), { target: { value: 'KMC-TS-001' } });
+    fireEvent.change(screen.getByLabelText('Machine'), { target: { value: 'S-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Leak' }));
     fireEvent.click(screen.getByRole('radio', { name: /Critical/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
@@ -135,7 +135,7 @@ describe('maintenance screens', () => {
     expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
     fireEvent.click(screen.getByRole('button', { name: 'Request repair' }));
-    expect(screen.getByLabelText('Machine')).toHaveValue('KMC-TS-001');
+    expect(screen.getByLabelText('Machine')).toHaveValue('S-1');
   });
 
   it('says plainly when the new script is not deployed yet', { timeout: 60000 }, async () => {

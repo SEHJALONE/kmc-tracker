@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KPI_ROWS, WORKSHOPS, periodFor, shiftPeriod } from '../../data/maintenance';
+import { KPI_ROWS, WORKSHOPS, machineLabel, periodFor, shiftPeriod } from '../../data/maintenance';
 import { downloadReportExcel, downloadReportPdf, reportData } from '../../export/maintenanceReport';
 import { StatTile } from '../ui/Charts';
 import { Chips, Field, Select } from './parts';
@@ -89,7 +89,7 @@ export default function DashboardTab({ store }) {
         </div>
         <div className="mx-grid">
           <Field label="Workshop"><Select value={workshop} placeholder="All workshops" options={WORKSHOPS} onChange={w => { setWorkshop(w); setMachineId(''); }} /></Field>
-          <Field label="Machine"><Select value={machineId} placeholder="All machines" options={machines.map(m => ({ value: m.id, label: `${m.name} (${m.id})` }))} onChange={setMachineId} /></Field>
+          <Field label="Machine"><Select value={machineId} placeholder="All machines" options={machines.map(m => ({ value: m.id, label: machineLabel(m) }))} onChange={setMachineId} /></Field>
         </div>
         <div className="mx-actions">
           <button type="button" className="kmc-btn primary" disabled={!!busy} onClick={() => download('pdf', downloadReportPdf)}>{busy === 'pdf' ? 'Preparing…' : `Download ${d.kind.toLowerCase()} report`}</button>

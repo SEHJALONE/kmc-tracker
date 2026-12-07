@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { PROBLEMS, URGENCIES, WORKSHOPS } from '../../data/maintenance';
+import { PROBLEMS, URGENCIES, WORKSHOPS, machineLabel } from '../../data/maintenance';
 import { SEED_LINES, SEED_STATIONS, lookupStation } from '../../data/stations';
 import { Ask, Chips, Empty, Field, JobCard, Select } from './parts';
 
@@ -77,7 +77,7 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
         </Field>
         <Field label="Machine">
           <Select value={other ? '__other' : f.machineId} placeholder={f.workshop ? 'Choose machine' : 'Choose the workshop first'} disabled={!f.workshop}
-            options={[...machines.map(m => ({ value: m.id, label: `${m.name} (${m.id})` })), { value: '__other', label: 'Not on the list' }]} onChange={pickMachine} />
+            options={[...machines.map(m => ({ value: m.id, label: machineLabel(m) })), { value: '__other', label: 'Not on the list' }]} onChange={pickMachine} />
         </Field>
         {other && <Field label="Machine name"><input className="kmc-input" value={f.machineName} onChange={e => set({ machineName: e.target.value })} /></Field>}
         <Field label="Station">

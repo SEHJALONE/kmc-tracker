@@ -1,6 +1,6 @@
 // Pieces shared by the maintenance screens.
 import { useState } from 'react';
-import { PROGRESS_STEPS, STATUS, progressOf, urgencyOf, spareTotal, WORK_TYPES } from '../../data/maintenance';
+import { PROGRESS_STEPS, STATUS, progressOf, urgencyOf, spareTotal, WORK_TYPES, jobSerial } from '../../data/maintenance';
 
 export const when = ms => (ms ? new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -105,7 +105,7 @@ export function JobCard({ job, children, open: startOpen = false, index = 0 }) {
       <button type="button" className="mx-card-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="mx-card-title">
           <strong>{job.machineName}</strong>
-          <small>{[job.woId && `WO ${job.woId}`, job.machineId, job.workshop, when(job.requestedAt)].filter(Boolean).join(' · ')}</small>
+          <small>{[job.woId && `WO ${job.woId}`, jobSerial(job) && `SN ${jobSerial(job)}`, job.workshop, when(job.requestedAt)].filter(Boolean).join(' · ')}</small>
         </span>
         <Urgency id={job.urgency} />
       </button>

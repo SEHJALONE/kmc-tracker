@@ -10,6 +10,8 @@
 var MAINT_TAB = "maintenance_jobs";
 var MAINT_HEADERS = ["id", "status", "requester", "technician", "updated_at", "data", "approver_signature", "closer_signature"];
 var MAINT_MACHINE_TAB = "maintenance_machines";
+// A machine is known by its serial number, or by its name until it has one.
+// That key is kept in the "id" column.
 var MAINT_MACHINE_HEADERS = ["id", "workshop", "name", "make", "serial", "removed"];
 var MAINT_SETTINGS_TAB = "maintenance_settings";
 var MAINT_SETTINGS_HEADERS = ["updated_at", "updated_by", "settings"];
@@ -378,17 +380,43 @@ function maintChangeMachines_(p) {
   }
   var list = maintJson_(p.machines, null);
   if (p.op !== "save" || !list || !list.length || list.length > 600) return maintError_("Nothing to save.");
-  var rows = [];
+  // Who holds each key now (removed machines free theirs).
+  var holder = {};
+  for (var h = 1; h < data.length; h++) {
+    if (maintRead_(data[h][5]) !== "yes") holder[maintRead_(data[h][0]).toLowerCase()] = maintRead_(data[h][0]);
+  }
+  var rows = [], renamed = {};
   for (var m = 0; m < list.length; m++) {
     var x = list[m];
-    if (!maintText_(x.id) || !maintText_(x.name) || !maintText_(x.workshop)) return maintError_("Every machine needs an ID, a workshop and a name.");
-    rows.push([x.id, x.workshop, x.name, x.make, x.serial, ""].map(function (v) { return maintCell_(maintText_(v, 120)); }));
+    var name = maintText_(x.name, 120), serial = maintText_(x.serial, 120), was = maintText_(x.was || x.id, 120);
+    if (!name || !maintText_(x.workshop)) return maintError_("Every machine needs a workshop and a name.");
+    var key = serial || name, low = key.toLowerCase();
+    if (rowOf[was] === undefined) was = "";
+    var taken = holder[low];
+    if (taken !== undefined && taken !== was) {
+      return maintError_((serial ? "Serial number " : "The name ") + key + " is already used by another machine."
+        + (serial ? "" : " Add its serial number or make the name different."));
+    }
+    if (was) delete holder[was.toLowerCase()];
+    holder[low] = key;
+    if (was && was !== key) renamed[was] = key;
+    rows.push({ was: was, cells: [key, x.workshop, name, x.make, serial, ""].map(function (v) { return maintCell_(maintText_(v, 120)); }) });
   }
-  rows.forEach(function (row) {
-    var id = maintRead_(row[0]);
-    if (rowOf[id]) sheet.getRange(rowOf[id], 1, 1, row.length).setValues([row]);
-    else { sheet.appendRow(row); rowOf[id] = sheet.getLastRow(); }
+  rows.forEach(function (r) {
+    var at = rowOf[r.was] || rowOf[maintRead_(r.cells[0])];
+    if (at) sheet.getRange(at, 1, 1, r.cells.length).setValues([r.cells]);
+    else sheet.appendRow(r.cells);
+    rowOf[maintRead_(r.cells[0])] = at || sheet.getLastRow();
   });
+  // A machine that now has its serial keeps its history.
+  if (Object.keys(renamed).length) {
+    var jobs = maintSheet_(MAINT_TAB, MAINT_HEADERS);
+    maintJobs_(jobs).forEach(function (entry) {
+      if (renamed[entry.job.machineId] === undefined) return;
+      entry.job.machineId = renamed[entry.job.machineId];
+      maintWrite_(jobs, entry);
+    });
+  }
   return response({ status: "ok", saved: rows.length });
 }
 

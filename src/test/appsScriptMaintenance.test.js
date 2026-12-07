@@ -113,13 +113,26 @@ describe('maintenance on the server', () => {
 
   it('keeps the machine list, changed only by the maintenance supervisor', async () => {
     const save = (session, machines) => env.call({ action: 'maintMachines', session, op: 'save', machines: JSON.stringify(machines) });
-    const press = { id: 'KMC-TS-001', workshop: 'Trim Shop', name: '=SUM(1)', make: 'A', serial: '007' };
+    const press = { workshop: 'Trim Shop', name: '=SUM(1)', make: 'A', serial: '007' };
     expect((await save(op, [press])).message).toBe('not-allowed');
     expect((await save(chief, [press])).status).toBe('ok');
-    await save(chief, [{ ...press, make: 'B' }]);
-    expect((await list(op)).machines).toEqual([{ ...press, make: 'B' }]);
-    await env.call({ action: 'maintMachines', session: chief, op: 'remove', id: press.id });
+    await save(chief, [{ ...press, make: 'B', was: '007' }]);
+    expect((await list(op)).machines).toEqual([{ ...press, make: 'B', id: '007' }]);
+    expect((await save(chief, [{ ...press, name: 'Other' }])).message).toMatch(/Serial number 007 is already used/);
+    await env.call({ action: 'maintMachines', session: chief, op: 'remove', id: '007' });
     expect((await list(op)).machines).toEqual([]);
+  });
+
+  it('knows a machine by name until its serial is added, keeping its requests', async () => {
+    const save = machines => env.call({ action: 'maintMachines', session: chief, op: 'save', machines: JSON.stringify(machines) });
+    const dryer = { workshop: 'Trim Shop', name: 'Trim Air Dryer 1', make: '', serial: '' };
+    expect((await save([dryer])).status).toBe('ok');
+    expect((await save([{ ...dryer, make: 'X' }])).message).toMatch(/name Trim Air Dryer 1 is already used/);
+    const { job } = await create(op, { machineId: 'Trim Air Dryer 1', machineName: 'Trim Air Dryer 1' });
+    expect((await save([{ ...dryer, serial: 'L-1', was: 'Trim Air Dryer 1' }])).status).toBe('ok');
+    const after = await list(chief);
+    expect(after.machines).toEqual([{ ...dryer, serial: 'L-1', id: 'L-1' }]);
+    expect(after.jobs.find(j => j.id === job.id).machineId).toBe('L-1');
   });
 
   it('keeps targets and budget, changed only by the maintenance supervisor', async () => {

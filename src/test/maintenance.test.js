@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   tabsFor, nextWorkOrderId, plannedMinutes, periodFor, shiftPeriod, computeKpis, kpiStatus, weeklySummary,
-  trend, downtimeByWorkshop, spareTotal, progressOf, nextMachineId, readMachineCsv, compareUpload, DEFAULT_SETTINGS,
+  trend, downtimeByWorkshop, spareTotal, progressOf, machineKey, readMachineCsv, compareUpload, DEFAULT_SETTINGS,
 } from '../data/maintenance';
 
 // Kampala is UTC+3: 08:00 local is 05:00Z.
@@ -123,18 +123,28 @@ describe('forms', () => {
 });
 
 describe('machine list', () => {
-  const existing = [{ id: 'KMC-MS-001', workshop: 'Machine Shop', name: 'Laser', make: 'A', serial: '1' }];
-  it('numbers a new machine after the last one in its workshop', () => {
-    expect(nextMachineId('Machine Shop', existing)).toBe('KMC-MS-002');
-    expect(nextMachineId('Paint Shop', existing)).toBe('KMC-PS-001');
+  const existing = [
+    { id: '1', workshop: 'Machine Shop', name: 'Laser', make: 'A', serial: '1' },
+    { id: 'Press', workshop: 'Machine Shop', name: 'Press', make: 'P', serial: '' },
+  ];
+  it('knows a machine by its serial number, or by its name until it has one', () => {
+    expect(machineKey({ name: 'Press', serial: ' 77 ' })).toBe('77');
+    expect(machineKey({ name: 'Press', serial: '' })).toBe('Press');
   });
-  it('shows what an upload would add, change and repeat before saving', () => {
-    const rows = readMachineCsv('﻿Machine ID,Workshop,Equipment Name,Make/Model,Serial Number\r\n'
-      + 'KMC-MS-001,Machine Shop,Laser,B,1\r\n,Paint Shop,Booth,C,7\r\n,Paint Shop,Booth 2,C,7\r\n,Paint Shop,,C,8\r\n');
+  it('shows what an upload would add and change, and leaves out repeats', () => {
+    const rows = readMachineCsv('﻿Workshop,Equipment Name,Make/Model,Serial Number\r\n'
+      + 'Machine Shop,Laser,B,1\r\nMachine Shop,Press,P,P-9\r\nPaint Shop,Booth,C,7\r\nPaint Shop,Booth 2,C,7\r\n'
+      + 'Paint Shop,Dryer,,\r\nPaint Shop,dryer,,\r\nPaint Shop,,C,8\r\nPaint Shop,Laser,Z,\r\n');
     const r = compareUpload(existing, rows);
-    expect(r.changed.map(m => m.id)).toEqual(['KMC-MS-001']);
-    expect(r.added.map(m => m.id)).toEqual(['KMC-PS-001', 'KMC-PS-002']);
-    expect(r.repeatedSerials).toEqual(['7']);
-    expect(r.invalid).toHaveLength(1);
+    expect(r.changed).toEqual([
+      { workshop: 'Machine Shop', name: 'Laser', make: 'B', serial: '1', id: '1', was: '1' },
+      { workshop: 'Machine Shop', name: 'Press', make: 'P', serial: 'P-9', id: 'P-9', was: 'Press' },   // serial added
+    ]);
+    expect(r.added.map(m => m.id)).toEqual(['7', 'Dryer', 'Laser']);
+    expect(r.invalid.map(m => m.line)).toEqual([5, 7, 8]);
+  });
+  it('will not take a name that another machine without a serial uses', () => {
+    const rows = readMachineCsv('Workshop,Equipment Name\r\nPaint Shop,Press\r\n');
+    expect(compareUpload([...existing, { id: 'x', workshop: 'Paint Shop', name: 'Press', serial: '' }], rows).invalid[0].why).toMatch(/2 machines are called/);
   });
 });
