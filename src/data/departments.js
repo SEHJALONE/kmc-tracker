@@ -12,7 +12,7 @@ export const DEFAULT_DEPARTMENTS = [
     units: [
       'Machine Shop', 'Frame Parts Making', 'Electrophoresis', 'Frame & Body Welding',
       'Chassis Line 01', 'Chassis Line 02', 'Paint Shop', 'Trim Line & Final Assembly',
-      'Quality Inspection & Testing',
+      'Quality Inspection & Testing', 'Maintenance', 'Production Management',
     ],
   },
   {

@@ -1001,7 +1001,12 @@ function writeProjects(ss, d) {
 //  - anyone else: only a card they filed (submitted_by is their full name or
 //    username), only before it is approved, and never the review decision
 //    itself; resubmitting may only put it back to "pending_review".
+//  - Production Management ("prodmgmt", main or extra role): any card before it
+//    is approved, to complete it, but never the review decision.
 const CARD_REVIEW_ROLES = ["supervisor", "manager", "director", "systemadmin", "useradmin"];
+function isProdMgmt_(actor) {
+  return !!actor && (actor.role === "prodmgmt" || hasExtraRole_(actor.username, "prodmgmt"));
+}
 // A full edit deletes a card's rows and writes the ones sent. A screen that
 // failed to load them sends none, so an edit that would replace existing
 // activities or operators with nothing is refused. Returns the tab, or "".
@@ -1024,6 +1029,7 @@ function updateSubmission_(d, actor) {
   delete d.session;
   if (d.line !== undefined && d.stationCode) d.line = correctLine_(d.line, d.stationCode, d.busModel);
   const isReviewer = CARD_REVIEW_ROLES.indexOf(actor.role) > -1;
+  const completer = !isReviewer && isProdMgmt_(actor);
   const ss = SpreadsheetApp.openById(TRACKER_SHEET_ID);
   const sh = ss.getSheetByName("submissions");
   if (!sh) return response({ status: "error", message: "no-sheet" });
@@ -1061,7 +1067,9 @@ function updateSubmission_(d, actor) {
       const owner = String(data[i][headers.indexOf("submitted_by")] || "").trim().toLowerCase();
       const me = userRecord_(actor.username) || {};
       const names = [me.fullName, actor.username].map(function (n) { return String(n || "").trim().toLowerCase(); }).filter(Boolean);
-      if (!owner || names.indexOf(owner) < 0) return response({ status: "error", message: "not-your-card" });
+      if (!completer && (!owner || names.indexOf(owner) < 0)) return response({ status: "error", message: "not-your-card" });
+      // Production Management complete the card; its review status stays as it is.
+      if (completer) delete d.approvalStatus;
       delete d.reviewer; delete d.reviewComments;
       if (d.reviewDate !== undefined && d.reviewDate !== "") delete d.reviewDate;
       if (d.approvalStatus !== undefined && d.approvalStatus !== "pending_review") delete d.approvalStatus;
@@ -2378,7 +2386,7 @@ function getCardSignoff_(params) {
   if (!s) return response({ status: "error", message: "unauthorized" });
   const card = signoffCard_(params.recordId);
   if (!card) return response({ status: "error", message: "not-found" });
-  if (CARD_REVIEW_ROLES.indexOf(s.role) < 0 && !isMyName_(s.username, card.submittedBy)) {
+  if (CARD_REVIEW_ROLES.indexOf(s.role) < 0 && !isProdMgmt_(s) && !isMyName_(s.username, card.submittedBy)) {
     return response({ status: "error", message: "not-your-card" });
   }
   return response({ status: "ok", signoff: cardSignoff_(params.recordId, card) });
@@ -3187,7 +3195,7 @@ function saveJoMaterials_(params) {
 function listShopTasks_(params) {
   const user = verifySession_(params.session);
   if (!user) return response({ status: "error", message: "unauthorized" });
-  if (["supervisor", "manager", "director"].indexOf(user.role) < 0 && ADMIN_ROLES.indexOf(user.role) < 0) {
+  if (["supervisor", "manager", "director"].indexOf(user.role) < 0 && ADMIN_ROLES.indexOf(user.role) < 0 && !isProdMgmt_(user)) {
     return response({ status: "error", message: "not-a-supervisor" });
   }
   const sh = SpreadsheetApp.openById(TRACKER_SHEET_ID).getSheetByName(TRAVEL_TASKS_TAB);

@@ -36,6 +36,7 @@ import JobOrdersPage from './components/jobs/JobOrdersPage';
 import OtherProjectsPage from './components/jobs/OtherProjectsPage';
 import ShopFloor from './components/ShopFloor';
 import { isMachineShopLead, seesAllJobLines, viewLines, mayWorkOtherLines } from './data/jobOrders';
+import { canReviewCards, isProdMgmt } from './data/roles';
 import { useSubmissionsData } from './hooks/useSubmissionsData';
 import { canManageDrawings } from './drawings/permissions';
 import TabBar, { TabStage } from './components/ui/TabBar';
@@ -320,8 +321,10 @@ export default function App() {
   const hasMyJobs = isAdminRole || jobLines.length > 0 || roles.includes('otherlines');
   // Work on another line (bus tasks, Travel Cards, job orders): see mayWorkOtherLines.
   const canPickLine = mayWorkOtherLines(role, roles);
-  // Shop floor: everyone who supervises.
-  const hasShopFloor = ['supervisor', 'manager', 'director', 'systemadmin', 'useradmin'].includes(role);
+  // Production Management: DPN Scoreboard, Shop Floor and Card Activity on every line.
+  const prodMgmt = isProdMgmt(role, roles);
+  // Shop floor: everyone who supervises, and Production Management.
+  const hasShopFloor = prodMgmt || ['supervisor', 'manager', 'director', 'systemadmin', 'useradmin'].includes(role);
 
   // Belt-and-braces: bounce back home if tracker access is off, even if
   // `mode` somehow got set to 'tracker' some other way (e.g. stale state).
@@ -393,6 +396,7 @@ export default function App() {
       onSelectTypeApprovals={hasTypeApproval ? () => setMode('type-approvals') : null}
       onSelectJobOrders={hasJobOrders ? () => setMode('job-orders') : null}
       onSelectShopFloor={hasShopFloor ? () => setMode('shop-floor') : null}
+      isProdMgmt={prodMgmt}
       onSelectDrawings={canManageDrawings(role, roles) ? () => setMode('drawings') : null}
       onSelectMaintenance={() => setMode('maintenance')}
       onSelectOtherProjects={hasOtherProjects ? () => setMode('other-projects') : null}
@@ -436,7 +440,7 @@ export default function App() {
   );
 
   if (mode === 'shop-floor') return (
-    <ShopFloor role={role} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalogLoaded ? catalog : null} onBack={() => setMode('home')} />
+    <ShopFloor role={prodMgmt && !canReviewCards(role) ? 'prodmgmt' : role} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalogLoaded ? catalog : null} onBack={() => setMode('home')} />
   );
 
   if (mode === 'access-requests') return (
@@ -460,6 +464,7 @@ export default function App() {
       theme={theme}
       onToggleTheme={toggleTheme}
       role={role}
+      isProdMgmt={prodMgmt}
       onBack={() => setMode('home')}
       assignedStations={assignedStations}
       assignedLines={assignedLines}

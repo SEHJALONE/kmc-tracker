@@ -11,6 +11,7 @@ import { vinProblem } from '../utils/vinCheck';
 import CardSignoff, { PinField, useMySignature } from './SignOff';
 import { cachedProfile } from '../data/profile';
 import TabBar, { TabStage } from './ui/TabBar';
+import { canReviewCards } from '../data/roles';
 
 // "2026-11-14T08:30" for a datetime-local box, from whatever the sheet holds.
 function toLocalInput(v) {
@@ -73,7 +74,7 @@ const PAGE = 40;
 const searchText = r => [r.vin, r.stationCode, r.station, r.project, r.busModel, r.line, r.submittedBy, r.reviewer, ...(r.operators || [])].join(' ').toLowerCase();
 const newestFirst = (a, b) => String(b.timestamp).localeCompare(String(a.timestamp));
 
-export default function PendingReviews({ onBack, onToggleTheme = null, theme = 'dark', role = 'supervisor', assignedStations = null, assignedLines = null, currentUserName = null, catalog = null }) {
+export default function PendingReviews({ onBack, onToggleTheme = null, theme = 'dark', role = 'supervisor', isProdMgmt = false, assignedStations = null, assignedLines = null, currentUserName = null, catalog = null }) {
   const isDark = theme === 'dark';
   const bg      = 'transparent';
   const card    = 'var(--bg-card)';
@@ -89,7 +90,10 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
   const fm      = "'Inter', system-ui, sans-serif";
   const mono    = "'Inter', system-ui, sans-serif";
 
-  const { submissions, loading, reviewSubmission, reviewAndEditSubmission } = useSubmissionsData();
+  const { submissions, loading, reviewSubmission, reviewAndEditSubmission, editSubmission } = useSubmissionsData();
+  // Production Management watch every line and complete cards (Edit details,
+  // then Save details) but do not approve them.
+  const completesOnly = isProdMgmt && !canReviewCards(role);
   const knownModels = [...new Set(submissions.map(s => s.busModel).filter(Boolean))].sort();
   const knownProjects = [...new Set(submissions.map(s => s.project).filter(Boolean))].sort();
 
@@ -134,6 +138,20 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
     setDraft(null);
     setSignPin('');
     setReviewFields({ approvalStatus: '', reviewComments: '', reviewer: currentUserName || '' });
+  }
+
+  // Production Management: saves the corrected card, leaving its review status alone.
+  async function saveDetails() {
+    const changes = cardChanges(selected, draft || draftOf(selected));
+    if (typeof changes === 'string') { alert(changes); return; }
+    delete changes.approvalStatus;
+    setSaving(true);
+    const result = await editSubmission(changes);
+    setSaving(false);
+    if (!result.ok) { showToast(`Could not save: ${result.error || 'unknown error'}`, false); return; }
+    setSelected(null);
+    setDraft(null);
+    showToast('Card details saved. A supervisor still approves it.');
   }
 
   async function saveReview() {
@@ -316,7 +334,7 @@ Correct it with Edit details before approving, or send the card back.`); return;
                   {tab !== 'review' && (
                     <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 700, color: '#fff', background: `${stColor}cc`, borderRadius: 999, padding: '4px 10px' }}>{stLabel}</span>
                   )}
-                  <span className={`kmc-btn${canReview ? ' primary' : ''}`} style={{ padding: '7px 14px', flexShrink: 0, ...(canReview ? {} : { background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.25)', color: '#fff' }) }}>{canReview ? 'Review →' : 'View →'}</span>
+                  <span className={`kmc-btn${canReview ? ' primary' : ''}`} style={{ padding: '7px 14px', flexShrink: 0, ...(canReview ? {} : { background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.25)', color: '#fff' }) }}>{canReview ? (completesOnly ? 'Open →' : 'Review →') : 'View →'}</span>
                   </div>
                 </div>
               </div>
@@ -471,8 +489,20 @@ Correct it with Edit details before approving, or send the card back.`); return;
             </div>
           )}
 
+          {/* Production Management complete the card; approval stays with the supervisor. */}
+          {!readOnly && completesOnly && (
+            <div style={{ border: `1px solid ${border}`, borderRadius: 8, padding: '16px 20px', background: card }}>
+              <div style={{ fontSize: 12.5, color: muted, marginBottom: 12 }}>
+                {draft ? 'Check the details above, then save them. The card stays with its supervisor for approval.' : 'Use Edit details to fill in what is missing on this card. Approval stays with its supervisor.'}
+              </div>
+              <button onClick={saveDetails} disabled={saving || !draft} className="kmc-btn primary" style={{ width: '100%', padding: '11px 0', fontSize: 13, opacity: saving || !draft ? 0.6 : 1 }}>
+                {saving ? 'Saving...' : 'Save details'}
+              </button>
+            </div>
+          )}
+
           {/* Review form */}
-          {!readOnly && <div style={{ border: `1px solid ${border}`, borderRadius: 8, padding: '16px 20px', background: card }}>
+          {!readOnly && !completesOnly && <div style={{ border: `1px solid ${border}`, borderRadius: 8, padding: '16px 20px', background: card }}>
             <div style={{ fontSize: 9, fontWeight: 600, color: R, textTransform: 'uppercase', letterSpacing: '0.14em', fontFamily: mono, marginBottom: 14, paddingBottom: 8, borderBottom: `1px solid rgba(220,38,38,0.2)` }}>Your Review</div>
             <div style={{ marginBottom: 14 }}>
               <label style={{ display: 'block', fontSize: 10, color: muted, fontFamily: mono, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 5 }}>Approval status</label>

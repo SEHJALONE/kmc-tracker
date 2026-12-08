@@ -166,6 +166,11 @@ describe('Machine Shop job orders', () => {
       jobOrderId: 'JO-261113-ABCD', activities: [{ name: '#16 · Column', doneAt: '', added: true }] };
     expect((await call('saveTravelTask', op, task)).status).toBe('ok');
     expect((await call('listShopTasks', op, {})).message).toBe('not-a-supervisor');
+    // Production Management watch the shop floor too, as main role or extra.
+    await addUser(env, { username: 'pm', role: 'prodmgmt' });
+    await addUser(env, { username: 'pm2', role: 'user', roles: ['prodmgmt'] });
+    expect((await call('listShopTasks', await signIn(env, 'pm'), {})).tasks).toHaveLength(1);
+    expect((await call('listShopTasks', await signIn(env, 'pm2'), {})).tasks).toHaveLength(1);
     const r = await call('listShopTasks', sup, {});
     expect(r.tasks).toHaveLength(1);
     expect(r.tasks[0]).toMatchObject({ owner: 'op', ownerName: 'Op One', jobOrderId: 'JO-261113-ABCD', vins: ['ZZZBUS00000000064', 'ZZZBUS00000000065'] });

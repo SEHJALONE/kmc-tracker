@@ -6,7 +6,7 @@ import { useAccessRequests } from '../hooks/useAccessRequests';
 import { useDynamicUsers } from '../hooks/useDynamicUsers';
 import TabBar from './ui/TabBar';
 import RolePicker from './RolePicker';
-import { ROLES, needsStation, roleLabel, splitRoles } from '../data/roles';
+import { ROLES, needsStation, roleLabel, rolesForDivisions, splitRoles } from '../data/roles';
 
 // Build a map: lineId → array of station codes, sorted by order
 // From the live catalog (stations.js), so new stations can be assigned.
@@ -90,9 +90,13 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
     const firstLine = preferred.length ? STATIONS[preferred[0]].line : '';
     const preselectedStationLine = firstLine === 'CHASSIS1' || firstLine === 'CHASSIS2' ? CHASSIS_GROUP_ID : firstLine;
 
+    // Maintenance starts as a technician (tick Engineer instead if needed);
+    // Production Management gets its own role.
+    const units = req.productionLines?.length ? req.productionLines : (req.productionLine ? [req.productionLine] : []);
+    const held = [...rolesForDivisions(units), req.ceeInterest && 'cee', req.typeApprovalInterest && 'typeapproval'].filter(Boolean);
     setForm({
-      username: req.username || '', role: 'user',
-      held: ['user', req.ceeInterest && 'cee', req.typeApprovalInterest && 'typeapproval'].filter(Boolean),
+      username: req.username || '', role: splitRoles(held).role,
+      held,
       assignedStation: '', assignedLines: {}, assignedStations: preselectedStations,
       stationLine: preselectedStationLine, supervisorLines: preselectedLines, canAccessTracker: true,
     });

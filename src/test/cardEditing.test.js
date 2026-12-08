@@ -87,6 +87,31 @@ describe('who may change a card', () => {
     expect(subs[1][col(subs, 'reviewer')]).toBe('');
   });
 
+  it('lets Production Management complete any card before approval, never decide it', async () => {
+    const env = loadScripts([SOURCE]);
+    const { sup } = await people(env);
+    const pm = async (username, payload) => {
+      await env.call({ action: 'createDynamicUser', ...ADMIN, payload: JSON.stringify({ username, password: 'Passw0rd-123', ...payload }) });
+      return (await env.call({ action: 'login', username, password: 'Passw0rd-123' })).session;
+    };
+    const main = await pm('pm.main', { role: 'prodmgmt', fullName: 'P. Main' });
+    const extra = await pm('pm.extra', { role: 'user', roles: ['prodmgmt'], fullName: 'P. Extra' });
+    await env.call({ payload: JSON.stringify(card()) });
+    const r = await edit(env, main, { recordId: ID, _fullEdit: true, requireStillPending: true, ...card({ vin: 'VIN777', operators: ['A. Op', 'C. Op'] }), approvalStatus: 'approved', reviewer: 'PM' });
+    expect(r.status).toBe('ok');
+    let subs = env.rows('submissions');
+    expect(subs[1][col(subs, 'vin')]).toBe('VIN777');
+    expect(subs[1][col(subs, 'approval_status')]).toBe('pending_review');
+    expect(subs[1][col(subs, 'reviewer')]).toBe('');
+    expect((await edit(env, extra, { recordId: ID, generalComments: 'clock-out added' })).status).toBe('ok');
+    // The signature PIN and the approval stay with reviewers.
+    expect((await edit(env, main, { recordId: ID, reviewOnly: true, approvalStatus: 'approved', signPin: '1234' })).message).toBe('sign-needs-approval');
+    expect((await edit(env, sup, { recordId: ID, reviewOnly: true, approvalStatus: 'approved', reviewer: 'Sup' })).status).toBe('ok');
+    expect((await edit(env, main, { recordId: ID, vin: 'LATE' })).message).toBe('already-approved');
+    subs = env.rows('submissions');
+    expect(subs[1][col(subs, 'vin')]).toBe('VIN777');
+  });
+
   it('locks an approved card for its owner but not for a supervisor', async () => {
     const env = loadScripts([SOURCE]);
     const { op, sup } = await people(env);

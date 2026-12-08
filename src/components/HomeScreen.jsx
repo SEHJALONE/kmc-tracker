@@ -32,7 +32,7 @@ export default function HomeScreen({
   onSelectMySubmissions, onSelectTypeApprovals = null, onSelectJobOrders = null, onSelectShopFloor = null,
   onSelectOtherProjects = null, onSelectMyJobs = null, onSelectDrawings = null, onSelectMaintenance = null,
   onSelectSettings = null, userName = '', username = '', userPhoto = '', onLogout, theme, toggleTheme,
-  role, canAccessTracker = true, hasCeeAccess = false, counts = {},
+  role, canAccessTracker = true, hasCeeAccess = false, counts = {}, isProdMgmt = false,
 }) {
   const logo = theme === 'dark' ? '/kmc logo 2.png' : '/kmc logo.png';
   const isSystemAdmin = role === 'systemadmin';
@@ -46,7 +46,7 @@ export default function HomeScreen({
     canAccessTracker && { name: 'Bus Tracker', what: 'Line tracker, reports, dashboard', onClick: onSelectTracker, img: [BUS(2), BUS(4)], tint: '#6b1fb0' },
     isGeneralUser && onSelectMySubmissions && { name: 'My Submissions', what: 'Status of the cards you filed', onClick: onSelectMySubmissions, img: [BUS(4), BUS(2)], tint: '#0e7490',
       count: awaitingReview ? `${awaitingReview} awaiting review` : null },
-    (isSupervisor || isSystemAdmin) && onSelectPendingReviews && { name: 'Card Activity', what: 'Submissions, reviews and approvals', onClick: onSelectPendingReviews, img: [BUS(3), BUS(1)], tint: '#92400e',
+    (isSupervisor || isSystemAdmin || isProdMgmt) && onSelectPendingReviews && { name: 'Card Activity', what: 'Submissions, reviews and approvals', onClick: onSelectPendingReviews, img: [BUS(3), BUS(1)], tint: '#92400e',
       count: toReview ? `${toReview} to review` : null },
     (isSupervisor || isSystemAdmin) && onSelectDailyFleetLog && { name: 'Daily Fleet Log', what: 'Log where each bus is', onClick: onSelectDailyFleetLog, img: [BUS(3), BUS(1)], tint: '#10b981' },
     onSelectMaintenance && { name: 'Maintenance', what: 'Report a machine problem, follow the repair', onClick: onSelectMaintenance, img: [BUS(2), BUS(1)], tint: '#0f766e' },
@@ -59,7 +59,7 @@ export default function HomeScreen({
     hasCeeAccess && onSelectCostEstimation && { name: 'Cost Estimation', what: 'Machines, rates, cost report', onClick: onSelectCostEstimation, img: [BUS(4), BUS(2)], tint: '#0f766e' },
     isSystemAdmin && onSelectAccessRequests && { name: 'Access Requests', what: 'Grant access to new people', onClick: onSelectAccessRequests, img: [BUS(4), BUS(2)], tint: '#1e3a5f' },
     isSystemAdmin && onSelectUserManagement && { name: 'User Management', what: 'Roles, stations, access rights', onClick: onSelectUserManagement, img: [BUS(1), BUS(3)], tint: '#7c3aed' },
-    isSystemAdmin && { name: 'DPN Scoreboard', what: 'IMS objectives and KPIs', onClick: onSelectScoreboard, img: [BUS(2), BUS(4)], tint: '#7a1417', tag: 'In development' },
+    (isSystemAdmin || isProdMgmt) && { name: 'DPN Scoreboard', what: 'IMS objectives and KPIs', onClick: onSelectScoreboard, img: [BUS(2), BUS(4)], tint: '#7a1417', tag: 'In development' },
     isSystemAdmin && { name: 'Shift Handover', what: 'Log, acknowledge, flags', onClick: onSelectHandover, img: [BUS(3), BUS(1)], tint: '#b8860b', tag: 'In development' },
   ].filter(Boolean);
 
