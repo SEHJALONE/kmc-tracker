@@ -38,12 +38,38 @@ function shape(r) {
   };
 }
 
+// What one person uploads or saves (projects, cut lists, job orders) reaches
+// everyone else's open page within a minute, and at once when they come back
+// to the tab. One timer serves every page that uses this hook.
+const POLL_MS = 60000;
+let users = 0;
+let poll = null;
+let polling = false;
+async function quietLoad() {
+  if (polling || document.visibilityState !== 'visible') return;
+  polling = true;
+  try { publish(shape(await sendViaAppsScript('listJobData', {}))); } catch { /* the next round tries again */ }
+  polling = false;
+}
+const onVisible = () => { if (document.visibilityState === 'visible') quietLoad(); };
+function startPolling() {
+  if (users++ > 0) return;
+  poll = setInterval(quietLoad, POLL_MS);
+  document.addEventListener('visibilitychange', onVisible);
+}
+function stopPolling() {
+  if (--users > 0) return;
+  clearInterval(poll);
+  poll = null;
+  document.removeEventListener('visibilitychange', onVisible);
+}
+
 export function useJobData() {
   const [data, setData] = useState(cache);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!cache);
 
-  useEffect(() => { listeners.add(setData); return () => listeners.delete(setData); }, []);
+  useEffect(() => { listeners.add(setData); startPolling(); return () => { listeners.delete(setData); stopPolling(); }; }, []);
 
   // A request the script never answers must not leave the page on "Loading..."
   // for good: give up after a while and say so (Refresh tries again).

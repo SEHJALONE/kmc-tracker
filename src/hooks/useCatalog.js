@@ -110,7 +110,10 @@ export function useCatalog() {
     fetchCatalog();
     const stop = onSignIn(() => fetchCatalog(true));
     const id = setInterval(() => { if (document.visibilityState === 'visible') fetchCatalog(); }, REFRESH_INTERVAL);
-    return () => { mounted.current = false; stop(); clearInterval(id); };
+    // Coming back to the tab reads it again: another admin may have changed it.
+    const back = () => { if (document.visibilityState === 'visible') fetchCatalog(); };
+    document.addEventListener('visibilitychange', back);
+    return () => { mounted.current = false; stop(); clearInterval(id); document.removeEventListener('visibilitychange', back); };
   }, [fetchCatalog]);
 
   // Persist a new catalog. Optimistically applies locally, then writes through
