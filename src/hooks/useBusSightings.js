@@ -10,7 +10,7 @@ import { postSave } from '../data/save';
 // cross-check on Travel Card entries rather than just echoing them back.
 
 
-const REFRESH_INTERVAL = 60 * 1000;
+const REFRESH_INTERVAL = 3 * 60 * 1000; // two Vercel function calls per read
 
 function parseCells(line) {
   const cells = [];

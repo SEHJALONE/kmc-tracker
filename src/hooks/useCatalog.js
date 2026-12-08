@@ -8,7 +8,7 @@ import { sessionParam, getSession, onSignIn } from '../data/session';
 import { fetchTracker, noteSave } from '../data/trackerSheet';
 import { applyCatalog } from '../data/stations';
 
-const REFRESH_INTERVAL = 120000; // 2 min — catalog changes rarely
+const REFRESH_INTERVAL = 5 * 60 * 1000; // catalog changes rarely; also read on return to the tab
 
 // Parse a full CSV document into rows of cells. Handles quoted fields with
 // embedded commas, newlines, and doubled-quote escapes ("" → ").
@@ -87,6 +87,7 @@ export function useCatalog() {
 
   // A read right after a save can return the sheet's old copy (gviz lags), so
   // routine refreshes wait a minute after a save; `force` reads regardless.
+  const lastRead = useRef(0);
   const fetchCatalog = useCallback(async (force = false) => {
     if (force !== true && Date.now() - lastSave.current < 60000) return;
     if (!getSession()) return;   // nothing to read until someone signs in
@@ -94,6 +95,7 @@ export function useCatalog() {
       const res = await fetchTracker('Catalog', { fresh: force === true });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const raw = extractCatalog(await res.text());
+      lastRead.current = Date.now();
       apply(raw); // raw may be null → normalizes to empty seed
       if (mounted.current) { setError(null); if (raw) setLoaded(true); }
     } catch (e) {
@@ -110,8 +112,9 @@ export function useCatalog() {
     fetchCatalog();
     const stop = onSignIn(() => fetchCatalog(true));
     const id = setInterval(() => { if (document.visibilityState === 'visible') fetchCatalog(); }, REFRESH_INTERVAL);
-    // Coming back to the tab reads it again: another admin may have changed it.
-    const back = () => { if (document.visibilityState === 'visible') fetchCatalog(); };
+    // Coming back to the tab reads it again (another admin may have changed
+    // it), at most once a minute: each read is a Vercel function call.
+    const back = () => { if (document.visibilityState === 'visible' && Date.now() - lastRead.current > 60000) fetchCatalog(); };
     document.addEventListener('visibilitychange', back);
     return () => { mounted.current = false; stop(); clearInterval(id); document.removeEventListener('visibilitychange', back); };
   }, [fetchCatalog]);

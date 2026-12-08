@@ -13,7 +13,7 @@ import { sessionParam } from '../data/session';
 // had refused them. Nothing here hides a failure any more.
 
 const LS_CACHE_KEY = 'kmc_access_requests_cache';
-const REFRESH_INTERVAL = 60000;
+const REFRESH_INTERVAL = 3 * 60 * 1000; // Apps Script read: keep it light
 
 function loadCache() { try { return JSON.parse(localStorage.getItem(LS_CACHE_KEY) || '[]'); } catch { return []; } }
 function saveCache(list) { try { localStorage.setItem(LS_CACHE_KEY, JSON.stringify(list)); } catch { /* storage full or blocked */ } }

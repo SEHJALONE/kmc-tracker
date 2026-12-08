@@ -18,7 +18,7 @@ const BUS_IMAGES = {
   '10.5m KDC': '/10.5m KDC.png', '12m KDC': '/12m KDC.png', '13m KEC': '/13m KEC.png',
 };
 const familyTone = m => (/KDC/i.test(m) ? '#dc2626' : /KEC/i.test(m) ? '#f59e0b' : '#0ea5e9');
-const REFRESH_MS = 30000;
+const REFRESH_MS = 60000;
 
 // The lines/stations this person watches; null = everything.
 export function scopeFor(role, assignedStations, assignedLines) {

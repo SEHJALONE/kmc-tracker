@@ -45,7 +45,12 @@ async function postCardEdit(fields) {
 export const SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbyHsyDOXkIURCTNrsxl4MbUVhqZxNco0qz1Bl95UePnesSQgnbJlfyIuiy7FkuAOH_q/exec';
 
-const REFRESH_INTERVAL = 60 * 1000; // 1 minute — reviewers/applicants want this fairly fresh
+// One load reads four sheet tabs, each a call to the website server (counted
+// against the Vercel free plan). So every page shares one copy and one timer:
+// read every 3 minutes while the tab is in view, on coming back to it (if the
+// copy is over a minute old), and a few seconds after a save.
+const REFRESH_INTERVAL = 3 * 60 * 1000;
+const STALE_AFTER = 60 * 1000;
 
 // Quote-aware CSV → { headers, rows }. Newlines INSIDE quoted cells (a comment
 // typed over several lines) stay in their cell — splitting the text on "\n"
@@ -239,33 +244,61 @@ export async function fetchSubmissions({ withDowntime = false } = {}) {
   return parsed;
 }
 
-export function useSubmissionsData() {
-  const [submissions, setSubmissions] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [lastFetched, setLastFetched] = useState(null);
+let shared = { submissions: [], loading: true, error: null, lastFetched: null };
+const watchers = new Set();
+let inflight = null;
+let pages = 0;
+let timer = null;
+let stopSignIn = null;
+const publishShared = next => { shared = { ...shared, ...next }; watchers.forEach(fn => fn(shared)); };
 
-  const fetchData = useCallback(async () => {
-    if (!getSession()) return;   // nothing to read until someone signs in
-    try {
-      const parsed = await fetchSubmissions();
-      setSubmissions(parsed);
-      setLastFetched(new Date());
-      setError(null);
-    } catch (e) {
+// One read at a time for every page; a second caller waits for the same one.
+function loadShared() {
+  if (!getSession()) return Promise.resolve();   // nothing to read until someone signs in
+  if (inflight) return inflight;
+  inflight = fetchSubmissions()
+    .then(parsed => publishShared({ submissions: parsed, lastFetched: new Date(), error: null, loading: false }))
+    .catch(e => {
       console.warn('KMC useSubmissionsData: fetch failed.', e.message);
-      setError('Could not load submissions.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      publishShared({ error: 'Could not load submissions.', loading: false });
+    })
+    .finally(() => { inflight = null; });
+  return inflight;
+}
+const isStale = () => !shared.lastFetched || Date.now() - shared.lastFetched.getTime() > STALE_AFTER;
+const onTabBack = () => { if (document.visibilityState === 'visible' && isStale()) loadShared(); };
+
+function join() {
+  if (pages++ > 0) return;
+  timer = setInterval(() => { if (document.visibilityState === 'visible') loadShared(); }, REFRESH_INTERVAL);
+  document.addEventListener('visibilitychange', onTabBack);
+  stopSignIn = onSignIn(loadShared);
+}
+function leave() {
+  if (--pages > 0) return;
+  clearInterval(timer);
+  document.removeEventListener('visibilitychange', onTabBack);
+  stopSignIn?.();
+}
+
+export function resetSubmissionsForTests() {
+  shared = { submissions: [], loading: true, error: null, lastFetched: null };
+  inflight = null;
+}
+
+export function useSubmissionsData() {
+  const [state, setState] = useState(shared);
+  const { submissions, loading, error, lastFetched } = state;
+  const fetchData = useCallback(() => loadShared(), []);
 
   useEffect(() => {
-    fetchData();
-    const stop = onSignIn(fetchData);
-    const id = setInterval(() => { if (document.visibilityState === 'visible') fetchData(); }, REFRESH_INTERVAL);
-    return () => { stop(); clearInterval(id); };
-  }, [fetchData]);
+    watchers.add(setState);
+    join();
+    setState(shared);
+    // A page opening reads only when the shared copy is old.
+    if (isStale()) loadShared();
+    return () => { watchers.delete(setState); leave(); };
+  }, []);
 
   // Supervisor review decision - approve/deny/etc. Only patches review fields.
   const reviewSubmission = useCallback(async ({ recordId, reviewer, approvalStatus, reviewDate, reviewComments, signPin }) => {

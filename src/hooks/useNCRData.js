@@ -4,7 +4,7 @@ import { fetchTracker } from '../data/trackerSheet';
 import { saveOrThrow } from '../data/save';
 
 
-const REFRESH_INTERVAL = 2 * 60 * 1000; // 2 minutes
+const REFRESH_INTERVAL = 5 * 60 * 1000; // Vercel function call per read: keep it light
 
 // NCR domain options — drives role-based register separation
 export const NCR_DOMAINS = ['Parts & Materials', 'Process', 'Quality', 'Production'];

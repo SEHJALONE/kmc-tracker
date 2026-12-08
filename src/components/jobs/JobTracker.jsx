@@ -25,13 +25,12 @@ export default function JobTracker({ catalog, jobData, filter = machineShopOnly 
   const machines = useMemo(() => machineShopMachines(catalog), [catalog]);
   const nameOf = code => machines.find(m => m.code === code)?.label || '';
 
-  // Fresh data every minute while the tracker is open.
-  const { refresh } = jobData;
+  // The clock ticks here; the data itself is read again by useJobData's one
+  // shared timer (and on return to the tab), not by each tracker.
   useEffect(() => {
-    const t = setInterval(() => { setNow(Date.now()); refresh(); }, 60000);
     const c = setInterval(() => setNow(Date.now()), 15000);
-    return () => { clearInterval(t); clearInterval(c); };
-  }, [refresh]);
+    return () => clearInterval(c);
+  }, []);
 
   const rows = jobData.jobOrders.filter(filter).map(j => ({ job: j, p: jobProgress(j, jobData.runs) }))
     .filter(({ job, p }) => showDone || p.state === 'running' || job.status === 'open')
@@ -48,7 +47,7 @@ export default function JobTracker({ catalog, jobData, filter = machineShopOnly 
         <label style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', gap: 6, alignItems: 'center' }}>
           <input type="checkbox" checked={showDone} onChange={e => setShowDone(e.target.checked)} /> Show closed
         </label>
-        <button className="kmc-btn ghost" onClick={refresh}>↻ Refresh</button>
+        <button className="kmc-btn ghost" onClick={jobData.refresh}>↻ Refresh</button>
       </div>
       {firstLoad(jobData) && !rows.length && <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{jobData.error ? 'Could not load the job orders.' : 'Loading…'}</div>}
       {!firstLoad(jobData) && !rows.length && <div className="kmc-panel" style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>No open job orders.</div>}

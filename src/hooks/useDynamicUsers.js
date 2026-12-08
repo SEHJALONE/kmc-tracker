@@ -10,7 +10,7 @@ import { sessionParam } from '../data/session';
 // the admin explicitly sets a new one) ever touch a password server-side.
 
 const LS_CACHE_KEY = 'kmc_dynamic_users_cache';
-const REFRESH_INTERVAL = 60000; // 1 min — admin edits should show up promptly
+const REFRESH_INTERVAL = 3 * 60 * 1000; // Apps Script read: keep it light
 
 function loadCache() { try { return JSON.parse(localStorage.getItem(LS_CACHE_KEY) || '[]'); } catch { return []; } }
 function saveCache(list) { localStorage.setItem(LS_CACHE_KEY, JSON.stringify(list)); }

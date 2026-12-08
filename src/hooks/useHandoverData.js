@@ -3,7 +3,7 @@ import { fetchTracker } from '../data/trackerSheet';
 import { saveOrThrow } from '../data/save';
 
 
-const REFRESH_INTERVAL = 2 * 60 * 1000;
+const REFRESH_INTERVAL = 5 * 60 * 1000; // Vercel function call per read: keep it light
 
 export const SHIFTS = ['Morning', 'Afternoon', 'Night'];
 

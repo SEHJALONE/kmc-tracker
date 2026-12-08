@@ -97,9 +97,14 @@ export function useMaintenance() {
 
   useEffect(() => {
     reload();
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 60000);
+    // Every 3 minutes while in view, and on return to the tab: Apps Script
+    // calls, kept light. A step you take shows at once (apply, below).
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 3 * 60 * 1000);
+    let readAt = Date.now();
+    const back = () => { if (document.visibilityState === 'visible' && Date.now() - readAt > 60000) { readAt = Date.now(); reload(); } };
+    document.addEventListener('visibilitychange', back);
     const stop = onSignIn(reload);
-    return () => { clearInterval(timer); stop(); };
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); stop(); };
   }, [reload]);
 
   // Shows the saved job at once, then reads everything again.

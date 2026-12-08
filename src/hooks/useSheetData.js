@@ -9,7 +9,7 @@ import { getSession, onSignIn } from '../data/session';
 // The gviz endpoint reads by spreadsheet ID + tab name directly, so no
 // "Publish to web" step is needed — the sheet just has to be shared as
 // "Anyone with the link can view".
-const REFRESH_INTERVAL = 60000;
+const REFRESH_INTERVAL = 3 * 60 * 1000; // each read is a Vercel function call: keep it light
 
 export function parseCSV(text) {
   const lines = text.trim().split('\n');

@@ -39,19 +39,21 @@ function shape(r) {
 }
 
 // What one person uploads or saves (projects, cut lists, job orders) reaches
-// everyone else's open page within a minute, and at once when they come back
-// to the tab. One timer serves every page that uses this hook.
-const POLL_MS = 60000;
+// everyone else's open page within 3 minutes, and when they come back to the
+// tab (if the copy is over a minute old). One timer serves every page that
+// uses this hook, to keep server calls low.
+const POLL_MS = 3 * 60 * 1000;
 let users = 0;
 let poll = null;
 let polling = false;
+let readAt = 0;
 async function quietLoad() {
   if (polling || document.visibilityState !== 'visible') return;
   polling = true;
-  try { publish(shape(await sendViaAppsScript('listJobData', {}))); } catch { /* the next round tries again */ }
+  try { publish(shape(await sendViaAppsScript('listJobData', {}))); readAt = Date.now(); } catch { /* the next round tries again */ }
   polling = false;
 }
-const onVisible = () => { if (document.visibilityState === 'visible') quietLoad(); };
+const onVisible = () => { if (document.visibilityState === 'visible' && Date.now() - readAt > 60000) quietLoad(); };
 function startPolling() {
   if (users++ > 0) return;
   poll = setInterval(quietLoad, POLL_MS);
@@ -77,7 +79,7 @@ export function useJobData() {
     setLoading(true);
     let timer;
     const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(LOAD_TIMEOUT_MSG)), LOAD_TIMEOUT_MS); });
-    try { publish(shape(await Promise.race([sendViaAppsScript('listJobData', {}), late]))); setError(''); }
+    try { publish(shape(await Promise.race([sendViaAppsScript('listJobData', {}), late]))); readAt = Date.now(); setError(''); }
     catch (e) { setError(e.message); }
     finally { clearTimeout(timer); }
     setLoading(false);
