@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  lineScope, viewLines, seesAllJobLines, parseProjectsCsv, parseActivitiesCsv, makeActivity, activityLabel, workLabels, jobProgress,
+  lineScope, viewLines, seesAllJobLines, parseProjectsCsv, groupByKra, parseActivitiesCsv, makeActivity, activityLabel, workLabels, jobProgress,
   isOtherTask, specKey, cutListKey, catalogLineMatches, buildJobReport, stateLabel,
 } from '../data/jobOrders';
 
@@ -34,9 +34,21 @@ describe('job-order line scope', () => {
 describe('other-project CSVs', () => {
   it('reads the project register, with lines split on semicolons', () => {
     const { projects, errors } = parseProjectsCsv('PROJECT ID,PROJECT NAME,CLIENT,DESCRIPTION,LINES\nprj-1,Tank,Acme,,Machine Shop; paint shop\n,,,,x\nPRJ-2,,x,,\n');
-    expect(projects).toEqual([{ id: 'PRJ-1', name: 'Tank', client: 'Acme', description: '', lines: ['Machine Shop', 'Paint Shop'] }]);
+    expect(projects).toEqual([{ id: 'PRJ-1', name: 'Tank', kra: '', client: 'Acme', description: '', lines: ['Machine Shop', 'Paint Shop'] }]);
     expect(errors).toEqual(['Row 4: needs both a project ID and a name.']);
     expect(parseProjectsCsv('NAME\nx').errors[0]).toMatch(/PROJECT ID/);
+    expect(parseProjectsCsv('PROJECT ID,PROJECT NAME,KRA\nKRA-7.1,Plant upkeep,7. Plant Operations\n').projects[0].kra).toBe('7. Plant Operations');
+  });
+
+  it('groups the projects under their key result areas, in KRA order, the rest last', () => {
+    const groups = groupByKra([
+      { id: 'PRJ-1', name: 'Tank' },
+      { id: 'KRA-10.1', name: 'Ten', kra: '10. Later' },
+      { id: 'KRA-2.2', name: 'Two b', kra: '2. Tools' },
+      { id: 'KRA-2.1', name: 'Two a', kra: '2. Tools' },
+    ]);
+    expect(groups.map(g => g.kra)).toEqual(['2. Tools', '10. Later', '']);
+    expect(groups[0].projects.map(p => p.id)).toEqual(['KRA-2.1', 'KRA-2.2']);
   });
   it('reads an activity list', () => {
     const { activities } = parseActivitiesCsv('ACTIVITY,QUANTITY,UNIT,NOTES\nPrimer,2,coats,thin\n,,,\nTop coat,,,\n');

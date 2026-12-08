@@ -80,3 +80,57 @@ describe('Bus Tracker stations vs Travel Card lines', () => {
     expect(fixGap(d, g)).toBe(false);
   });
 });
+
+// 8 Dec 2026: a new Trim station went on the Travel Card as "T01-15: T01-15",
+// the Name typed afterwards never reached the card or the Bus Tracker, and the
+// station could not be given to people.
+describe('a new station and its name', () => {
+  it('goes on the card as its code alone until named, then takes the name typed', async () => {
+    const { renameOnTravelCard } = await import('../utils/catalogGaps');
+    const d = draft();
+    d.stations['T01-15'] = { name: '', line: 'TRIM', order: 99, models: ['EVS', 'KDC', 'KEC'], active: true };
+    syncStationToTravelCard(d, 'T01-15');
+    const labels = () => Object.values(d.tcLines).flat().filter(x => codeOf(x) === 'T01-15');
+    expect(labels().length).toBeGreaterThan(0);
+    expect(labels().every(x => x === 'T01-15')).toBe(true);
+    renameOnTravelCard(d, 'T01-15', '', 'Door fitting');
+    d.stations['T01-15'].name = 'Door fitting';
+    expect(labels().every(x => x === 'T01-15: Door fitting')).toBe(true);
+    // An old label that repeats the code is mended the same way.
+    d.tcLines[EVS_TRIM] = d.tcLines[EVS_TRIM].map(x => (codeOf(x) === 'T01-15' ? 'T01-15: T01-15' : x));
+    renameOnTravelCard(d, 'T01-15', 'Door fitting', 'Door and hatch fitting');
+    expect(labels().every(x => x === 'T01-15: Door and hatch fitting')).toBe(true);
+    // A name set on the card itself is kept.
+    d.tcLines[EVS_TRIM] = d.tcLines[EVS_TRIM].map(x => (codeOf(x) === 'T01-15' ? 'T01-15: Hatches (EVS)' : x));
+    renameOnTravelCard(d, 'T01-15', 'Door and hatch fitting', 'Doors');
+    expect(d.tcLines[EVS_TRIM].find(x => codeOf(x) === 'T01-15')).toBe('T01-15: Hatches (EVS)');
+  });
+
+  it('can be given to people as soon as the catalog has it', async () => {
+    const { applyCatalog, stationsByLine } = await import('../data/stations');
+    expect(stationsByLine().TRIM.some(s => s.code === 'T01-15')).toBe(false);
+    applyCatalog({ stations: { 'T01-15': { name: 'Door fitting', line: 'TRIM', order: 99, active: true }, 'T01-01': { active: false } } });
+    const trim = stationsByLine().TRIM;
+    expect(trim.find(s => s.code === 'T01-15')).toMatchObject({ name: 'Door fitting' });
+    expect(trim.some(s => s.code === 'T01-01')).toBe(false);
+    expect(stationsByLine(['T01-01']).TRIM.some(s => s.code === 'T01-01')).toBe(true);
+    applyCatalog(null);
+  });
+
+  it('added on the Travel Card, is on the Bus Tracker list too, under its name', async () => {
+    const { ensureTrackerStation } = await import('../utils/catalogGaps');
+    const { renameForModels } = await import('../utils/modelOverrides');
+    const d = draft();
+    d.tcLines[EVS_TRIM] = [...d.tcLines[EVS_TRIM], 'T01-15: Door fitting'];
+    expect(ensureTrackerStation(d, EVS_TRIM, 'T01-15', 'Door fitting')).toBe('T01-15');
+    expect(d.stations['T01-15']).toMatchObject({ name: 'Door fitting', line: 'TRIM', models: ['EVS'], active: true });
+    expect(d.stations['T01-15'].order).toBeGreaterThan(d.stations['T01-12'].order);
+    // A tracker name that only repeats the code takes the card's new name.
+    d.stations['T01-15'].name = 'T01-15';
+    renameForModels(d, { code: 'T01-15', kind: 'EVS', line: EVS_TRIM, name: 'Door and hatch fitting' });
+    expect(d.stations['T01-15'].name).toBe('Door and hatch fitting');
+    // An existing station keeps its own name.
+    ensureTrackerStation(d, EVS_TRIM, 'T01-09', 'Something else');
+    expect(d.stations['T01-09'].name).toBe(SEED_STATIONS['T01-09'].name);
+  });
+});

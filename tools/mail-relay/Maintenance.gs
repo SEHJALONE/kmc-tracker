@@ -19,11 +19,41 @@ var MAINT_SELF_APPROVING = ["supervisor", "manager", "director", "systemadmin"];
 var MAINT_URGENCIES = ["critical", "high", "medium", "low"];
 var MAINT_WORK_TYPES = ["breakdown", "scheduled", "preventive"];
 var MAINT_DEFAULTS = { hoursPerDay: 8, startHour: 8, workDays: [1, 2, 3, 4, 5], budgetMonthly: null, targets: {} };
+// IMS Manual 5.2.2 consequence categories (severity 1-5) and 5.2.1 likelihood (1-4).
+var MAINT_HSE = ["people", "assets", "environment", "reputation", "business"];
+// Files kept with a job, and who adds them: photos of the fault, work order
+// drawings, and the permit to work and LOTOTO record from the job itself.
+var MAINT_FILE_KINDS = {
+  photo: /\.(jpe?g|png|webp)$/i,
+  drawing: /\.(dxf|dwg|pdf|jpe?g|png)$/i,
+  permit: /\.(pdf|jpe?g|png)$/i,
+  lototo: /\.(pdf|jpe?g|png)$/i,
+};
+var MAINT_FILE_MAX_CHARS = 20 * 1024 * 1024;   // base64 of the gzipped file
 
 function setupMaintenance() {
   maintSheet_(MAINT_TAB, MAINT_HEADERS);
   maintSheet_(MAINT_MACHINE_TAB, MAINT_MACHINE_HEADERS);
   maintSheet_(MAINT_SETTINGS_TAB, MAINT_SETTINGS_HEADERS);
+  maintFolder_();
+}
+
+function maintFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty("maint_files_folder");
+  if (id) return DriveApp.getFolderById(id);
+  var folder = DriveApp.createFolder("KMC Maintenance Files (private)");
+  props.setProperty("maint_files_folder", folder.getId());
+  return folder;
+}
+
+// IMS 5.3: risk score = highest severity x likelihood; High 12-20, Medium 6-11, Low 1-5.
+function maintRisk_(hse, likelihood) {
+  var worst = 0;
+  MAINT_HSE.forEach(function (k) { if (hse[k]) worst = Math.max(worst, hse[k]); });
+  if (!worst || !likelihood) return null;
+  var score = worst * likelihood;
+  return { score: score, level: score >= 12 ? "High" : score >= 6 ? "Medium" : "Low" };
 }
 
 function maintSheet_(name, headers) { return getOrCreate(privateSs_(), name, headers); }
@@ -128,7 +158,9 @@ function maintMail_(emails, subject, rows) {
 function maintRows_(job) {
   return [["Machine", job.machineName + (job.machineId ? " (" + job.machineId + ")" : "")], ["Workshop", job.workshop],
     ["Urgency", job.urgency], ["Requested by", job.name], ["Problem", job.problem || (job.chips || []).join(", ")]]
-    .concat(job.woId ? [["Work order", job.woId], ["Assigned to", job.technicianName]] : []);
+    .concat(job.risk ? [["HSE risk (IMS)", job.risk.level + ", score " + job.risk.score]] : [])
+    .concat(job.woId ? [["Work order", job.woId], ["Assigned to", job.technicianName]] : [])
+    .concat(job.task ? [["Task", job.task]] : []);
 }
 function maintTellChiefs_(job) {
   maintMail_(allUsers_().filter(function (u) { return maintHas_(u, "maintsup"); }).map(function (u) { return u.email; }),
@@ -152,6 +184,18 @@ function maintFill_(job, data) {
   if (data.urgency !== undefined) job.urgency = String(data.urgency);
   if (data.machineStopped !== undefined) job.machineStopped = !!data.machineStopped;
   if (job.urgency === "critical") job.machineStopped = true;
+  if (data.hse !== undefined) {
+    var given = data.hse || {};
+    job.hse = {};
+    MAINT_HSE.forEach(function (k) {
+      var n = Math.round(Number(given[k]));
+      if (n >= 1 && n <= 5) job.hse[k] = n;
+    });
+    var l = Math.round(Number(data.likelihood));
+    job.likelihood = l >= 1 && l <= 4 ? l : 0;
+    if (Object.keys(job.hse).length && !job.likelihood) return "Choose how likely it is (IMS likelihood 1 to 4).";
+    job.risk = maintRisk_(job.hse, job.likelihood);
+  }
   if (!job.workshop) return "Choose the workshop.";
   if (!job.machineName) return "Choose the machine.";
   if (MAINT_URGENCIES.indexOf(job.urgency) < 0) return "Choose how urgent it is.";
@@ -187,6 +231,14 @@ function maintenanceApi_(p) {
     });
   }
 
+  if (p.action === "maintFile") {
+    var holder = maintJobs_(maintSheet_(MAINT_TAB, MAINT_HEADERS)).filter(function (e) { return e.job.id === String(p.id); })[0];
+    if (!holder || !maintSees_(user, holder.job)) return maintError_("not-allowed");
+    var kept = (holder.job.files || []).filter(function (f) { return f.id === String(p.file); })[0];
+    if (!kept) return maintError_("That file is no longer there.");
+    return response({ status: "ok", data: Utilities.base64Encode(DriveApp.getFileById(kept.driveId).getBlob().getBytes()) });
+  }
+
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -214,19 +266,56 @@ function maintenanceApi_(p) {
       return response({ status: "ok", job: maintView_(user, { job: job }) });
     }
 
+    if (p.action === "maintUpload") {
+      var target = all.filter(function (e) { return e.job.id === String(p.id); })[0];
+      if (!target) return maintError_("That request no longer exists.");
+      var wrongFile = maintAddFile_(user, target, p, now);
+      if (wrongFile) return maintError_(wrongFile);
+      maintWrite_(sheet, target);
+      return response({ status: "ok", job: maintView_(user, target) });
+    }
+
     if (p.action !== "maintAct") return maintError_("Unknown maintenance action.");
     var entry = all.filter(function (e) { return e.job.id === String(p.id); })[0];
     if (!entry) return maintError_("That request no longer exists.");
     var problem = maintStep_(user, entry, String(p.act), data, all.map(function (e) { return e.job; }), now, p);
     if (problem) return maintError_(problem.message);
     maintWrite_(sheet, entry);
+    (entry.extra || []).forEach(function (child) { maintWrite_(sheet, child); });
     if (entry.after) entry.after();
-    return response({ status: "ok", job: maintView_(user, entry) });
+    (entry.extra || []).forEach(function (child) { if (child.after) child.after(); });
+    return response({ status: "ok", job: maintView_(user, entry), added: (entry.extra || []).length });
   } catch (err) {
     return maintError_(String(err && err.message || err));
   } finally {
     lock.releaseLock();
   }
+}
+
+// May this person add this kind of file to this job now?
+function maintMayAttach_(user, job, kind) {
+  var me = String(user.username).toLowerCase();
+  var chief = maintIsChief_(user);
+  var open = ["closed", "cancelled"].indexOf(job.status) < 0;
+  if (kind === "photo") return open && (chief || String(job.requester).toLowerCase() === me || maintCanApprove_(user, job));
+  if (kind === "drawing") return open && chief;
+  return ["ordered", "repairing", "completed"].indexOf(job.status) > -1 && (chief || String(job.technician || "").toLowerCase() === me);
+}
+
+function maintAddFile_(user, entry, p, now) {
+  var job = entry.job;
+  var kind = String(p.kind || "");
+  if (!MAINT_FILE_KINDS[kind]) return "Unknown kind of file.";
+  if (!maintMayAttach_(user, job, kind)) return "not-allowed";
+  var name = maintText_(String(p.name || "").replace(/[\\\/]/g, " "), 160);
+  if (!MAINT_FILE_KINDS[kind].test(name)) return "That type of file is not accepted here.";
+  if (!p.data || String(p.data).length > MAINT_FILE_MAX_CHARS) return "The file is too large. Keep it under 15 MB.";
+  if ((job.files || []).length >= 30) return "This job already has 30 files.";
+  var stored = maintFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(p.data), "application/gzip", job.id + "-" + name + ".gz"));
+  var record = { id: Utilities.getUuid(), driveId: stored.getId(), kind: kind, name: name, size: Number(p.size) || 0, by: user.fullName || user.username, at: now };
+  job.files = (job.files || []).concat(record);
+  maintNote_(job, user, "Added " + ({ photo: "photo", drawing: "drawing", permit: "permit to work", lototo: "LOTOTO record" })[kind] + " " + name, "", now);
+  return "";
 }
 
 function maintNote_(job, user, what, comment, now) {
@@ -296,29 +385,72 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
     job.comment = comment;
     return note("Cancelled");
   }
-  if (act === "order") {
+  if (act === "order" || act === "addTasks") {
     if (!chief) return no;
-    if (!is("received", "ordered")) return stage;
-    var tech = userRecord_(maintText_(data.technician, 60));
-    if (!tech || !maintIsTeam_(tech)) return { message: "That person is not in the maintenance team." };
+    if (act === "order" ? !is("received", "ordered") : (job.parentId || !is("ordered", "repairing", "completed"))) return stage;
     if (MAINT_WORK_TYPES.indexOf(data.workType) < 0) return { message: "Choose the type of work." };
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(data.dateNeeded || ""))) return { message: "Give the date the work is needed." };
     if (!maintText_(data.typeOfIssue)) return { message: "Choose the type of issue." };
-    job.woId = job.woId || maintWorkOrderId_(jobs, now);
-    job.orderedAt = job.orderedAt || now;
-    job.orderedBy = user.fullName || user.username;
-    job.technician = tech.username;
-    job.technicianName = tech.fullName || tech.username;
-    job.technicianDesignation = tech.position || "";
-    job.typeOfIssue = maintText_(data.typeOfIssue, 60);
-    job.workType = data.workType;
-    job.priority = MAINT_URGENCIES.indexOf(data.priority) > -1 ? data.priority : job.urgency;
-    job.dateNeeded = data.dateNeeded;
-    job.instructions = maintText_(data.instructions, 1000);
-    if (data.machineStopped !== undefined) job.machineStopped = !!data.machineStopped;
-    job.status = "ordered";
-    entry.after = function () { maintMail_([tech.email], "Work order " + job.woId + ": " + job.machineName, maintRows_(job).concat([["Needed by", job.dateNeeded]])); };
-    return note("Work order " + job.woId + " issued to " + job.technicianName);
+    // One task per person: the first stays on this request, each other one is its own work order.
+    var tasks = [].concat(data.tasks || [{ technician: data.technician, dateNeeded: data.dateNeeded, task: data.task }]).slice(0, 12);
+    var picked = [];
+    for (var t = 0; t < tasks.length; t++) {
+      var tech = userRecord_(maintText_(tasks[t] && tasks[t].technician, 60));
+      if (!tech || !maintIsTeam_(tech)) return { message: "Task " + (t + 1) + ": that person is not in the maintenance team." };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tasks[t].dateNeeded || ""))) return { message: "Task " + (t + 1) + ": give the date the work is needed." };
+      if (tasks.length > 1 && !maintText_(tasks[t].task)) return { message: "Task " + (t + 1) + ": say what this person is to do." };
+      picked.push({ tech: tech, dateNeeded: String(tasks[t].dateNeeded), task: maintText_(tasks[t].task, 600) });
+    }
+    if (!picked.length) return { message: "Add at least one task." };
+    var shared = {
+      orderedBy: user.fullName || user.username, typeOfIssue: maintText_(data.typeOfIssue, 60), workType: data.workType,
+      priority: MAINT_URGENCIES.indexOf(data.priority) > -1 ? data.priority : job.urgency, instructions: maintText_(data.instructions, 1000),
+    };
+    var assign = function (target, p) {
+      Object.assign(target, shared);
+      target.technician = p.tech.username;
+      target.technicianName = p.tech.fullName || p.tech.username;
+      target.technicianDesignation = p.tech.position || "";
+      target.dateNeeded = p.dateNeeded;
+      target.task = p.task;
+    };
+    var known = jobs.slice();
+    var issue = function (target) {
+      target.woId = target.woId || maintWorkOrderId_(known, now);
+      known.push(target);
+      target.orderedAt = target.orderedAt || now;
+    };
+    var first = act === "order" && !job.woId;
+    if (act === "order") {
+      assign(job, picked[0]);
+      issue(job);
+      if (data.machineStopped !== undefined) job.machineStopped = !!data.machineStopped;
+      job.status = "ordered";
+    }
+    // New work orders for the other people: only when first issued, or added later.
+    var others = act === "order" ? (first ? picked.slice(1) : []) : picked;
+    entry.extra = others.map(function (p) {
+      var child = {};
+      ["workshop", "machineId", "machineName", "stationCode", "station", "lineId", "custodian", "custodianDesignation", "problem", "chips",
+        "urgency", "hse", "likelihood", "risk", "requester", "name", "email", "department", "designation", "requestedAt",
+        "approvedAt", "approvedBy", "receivedAt"].forEach(function (k) { if (job[k] !== undefined) child[k] = job[k]; });
+      child.id = Utilities.getUuid();
+      child.parentId = job.id;
+      child.machineStopped = false;   // the downtime is counted once, on the request
+      child.files = (job.files || []).filter(function (f) { return f.kind === "photo"; });
+      child.history = [];
+      assign(child, p);
+      issue(child);
+      child.parentWoId = job.woId;
+      child.status = "ordered";
+      maintNote_(child, user, "Work order " + child.woId + " issued to " + child.technicianName + " (task of " + job.woId + ")", "", now);
+      return { job: child, after: function () { maintMail_([p.tech.email], "Work order " + child.woId + ": " + child.machineName, maintRows_(child).concat([["Needed by", child.dateNeeded]])); } };
+    });
+    var lead = picked[0].tech;
+    if (act === "order") {
+      entry.after = function () { maintMail_([lead.email], "Work order " + job.woId + ": " + job.machineName, maintRows_(job).concat([["Needed by", job.dateNeeded]])); };
+    }
+    var names = (act === "order" ? [job.technicianName] : []).concat(entry.extra.map(function (c) { return c.job.technicianName + " (" + c.job.woId + ")"; }));
+    return note((act === "order" ? "Work order " + job.woId + " issued to " : "Tasks added for ") + names.join(", "));
   }
   if (act === "start" || act === "complete") {
     if (!(assigned || chief)) return no;
@@ -364,6 +496,14 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
     job.comment = "";
     entry.after = function () { maintMail_([job.email], "Completed: " + job.machineName, maintRows_(job).concat([["Work done", job.workDone]])); };
     return note("Approved and closed");
+  }
+  if (act === "removeFile") {
+    var gone = (job.files || []).filter(function (f) { return f.id === String(data.file); })[0];
+    if (!gone) return { message: "That file is no longer there." };
+    var own = String(gone.by) === String(user.fullName || user.username);
+    if (!(chief || (own && maintMayAttach_(user, job, gone.kind)))) return no;
+    job.files = job.files.filter(function (f) { return f !== gone; });
+    return note("Removed " + gone.name);
   }
   return { message: "Unknown maintenance step." };
 }

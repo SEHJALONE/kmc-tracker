@@ -9,7 +9,7 @@ import TravelCardTab from './catalog/TravelCardTab';
 import { catalogVisibilityChanges, mergeProjectVins, misfiledStations } from '../utils/catalogGuard';
 import { mergeProjectProcesses } from '../data/projectProcess';
 import { readLiveCatalog } from '../hooks/useCatalog';
-import { travelCardGaps, fixGap, syncStationToTravelCard } from '../utils/catalogGaps';
+import { travelCardGaps, fixGap, syncStationToTravelCard, renameOnTravelCard } from '../utils/catalogGaps';
 
 // ── Admin catalog editor ────────────────────────────────────────────────────
 // Edits the shared catalog: bus projects, tracker lines & stations (with
@@ -650,7 +650,7 @@ function StationsTab({ draft, touch, lineOptions }) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8, marginBottom: 8 }}>
               <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>Name
-                <input style={inp} value={s.name || ''} onChange={e => { const v = e.target.value; touch(d => { d.stations[code].name = v; d.stations[code].nameEdited = true; return d; }); }} />
+                <input style={inp} value={s.name || ''} onChange={e => { const v = e.target.value; touch(d => { renameOnTravelCard(d, code, d.stations[code].name, v); d.stations[code].name = v; d.stations[code].nameEdited = true; return d; }); }} />
               </label>
               <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>Line
                 <select style={inp} value={s.line || ''} onChange={e => upd(code, 'line', e.target.value)}>

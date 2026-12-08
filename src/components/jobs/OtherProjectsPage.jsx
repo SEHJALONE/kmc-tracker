@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  JO_LINES, LINE_TINT, MACHINE_SHOP_LINE, PROJECT_TEMPLATE_ROWS, PROJECT_COLUMNS, parseProjectsCsv, downloadCsv,
+  JO_LINES, LINE_TINT, MACHINE_SHOP_LINE, PROJECT_TEMPLATE_ROWS, PROJECT_COLUMNS, parseProjectsCsv, downloadCsv, projectRow,
   cutListKey, isOtherJob, jobLine, jobHeading, jobProgress, stateLabel, JOB_STATES, isActivityJob, groupBySpec,
 } from '../../data/jobOrders';
 import { useJobData, JOB_ERRORS } from '../../hooks/useJobData';
@@ -115,7 +115,7 @@ function JobsTab({ jobData }) {
   );
 }
 
-const blank = { id: '', name: '', client: '', description: '', lines: [...JO_LINES] };
+const blank = { id: '', name: '', kra: '', client: '', description: '', lines: [...JO_LINES] };
 
 function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes, children }) {
   const [editing, setEditing] = useState(null);   // { project?, registerEntry? }
@@ -192,11 +192,11 @@ function ProjectsTab({ jobData }) {
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-        The register: each project not for a bus gets an ID here. Job orders, cut lists and runs are filed under it.
+        The register: each project not for a bus gets an ID here, under its key result area (KRA). Job orders, cut lists and runs are filed under it.
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <button className="kmc-btn" onClick={() => downloadCsv('other-projects-template.csv', PROJECT_TEMPLATE_ROWS)}>Template</button>
-        {list.length > 0 && <button className="kmc-btn" onClick={() => downloadCsv('other-projects.csv', [PROJECT_COLUMNS, ...list.map(p => [p.id, p.name, p.client, p.description, (p.lines || []).join('; ')])])}>Download register</button>}
+        {list.length > 0 && <button className="kmc-btn" onClick={() => downloadCsv('other-projects.csv', [PROJECT_COLUMNS, ...list.map(projectRow)])}>Download register</button>}
         {canEdit && <label className="kmc-btn" style={{ cursor: 'pointer' }}>Upload CSV<input ref={file} type="file" accept=".csv,text/csv" onChange={upload} style={{ display: 'none' }} /></label>}
         <label style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', gap: 6, alignItems: 'center' }}>
           <input type="checkbox" checked={showRetired} onChange={e => setShowRetired(e.target.checked)} /> Show retired
@@ -205,13 +205,14 @@ function ProjectsTab({ jobData }) {
       {msg && <div style={{ fontSize: 13, color: msg.startsWith('Error:') ? 'var(--accent-text)' : 'var(--text-secondary)' }}>{msg}</div>}
       <div className="kmc-panel" style={{ padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
-          <thead><tr><th style={th}>Project ID</th><th style={th}>Name</th><th style={th}>Client</th><th style={th}>Description</th><th style={th}>Lines</th><th style={th}>Job orders</th>{canEdit && <th style={th} />}</tr></thead>
+          <thead><tr><th style={th}>Project ID</th><th style={th}>Name</th><th style={th}>KRA</th><th style={th}>Client</th><th style={th}>Description</th><th style={th}>Lines</th><th style={th}>Job orders</th>{canEdit && <th style={th} />}</tr></thead>
           <tbody>
-            {!list.length && <tr><td style={td} colSpan={7}>{firstLoad(jobData) ? 'Loading…' : 'No projects yet.'}</td></tr>}
+            {!list.length && <tr><td style={td} colSpan={8}>{firstLoad(jobData) ? 'Loading…' : 'No projects yet.'}</td></tr>}
             {list.map(p => (
               <tr key={p.id} style={{ opacity: p.active === false ? 0.5 : 1 }}>
                 <td style={{ ...td, fontWeight: 700 }}>{p.id}</td>
                 <td style={td}>{p.name}</td>
+                <td style={td}>{p.kra || '-'}</td>
                 <td style={td}>{p.client || '-'}</td>
                 <td style={{ ...td, maxWidth: 280 }}>{p.description || '-'}</td>
                 <td style={td}><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{(p.lines || []).map(l => <LineTag key={l} line={l} />)}</div></td>
@@ -233,6 +234,8 @@ function ProjectsTab({ jobData }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
             <div><label style={label} htmlFor="op-id">Project ID</label><input id="op-id" style={inp} value={draft.id} onChange={e => setDraft({ ...draft, id: e.target.value.toUpperCase() })} placeholder="e.g. PRJ-001" /></div>
             <div><label style={label} htmlFor="op-name">Name</label><input id="op-name" style={inp} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Steel water tank" /></div>
+            <div><label style={label} htmlFor="op-kra">Key result area (KRA)</label><input id="op-kra" style={inp} list="op-kras" value={draft.kra || ''} onChange={e => setDraft({ ...draft, kra: e.target.value })} placeholder="e.g. 7. Plant Operations" />
+              <datalist id="op-kras">{[...new Set((jobData.otherProjects || []).map(x => x.kra).filter(Boolean))].map(k => <option key={k} value={k} />)}</datalist></div>
             <div><label style={label} htmlFor="op-client">Client (optional)</label><input id="op-client" style={inp} value={draft.client} onChange={e => setDraft({ ...draft, client: e.target.value })} /></div>
           </div>
           <div><label style={label} htmlFor="op-desc">Description (optional)</label><input id="op-desc" style={inp} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></div>

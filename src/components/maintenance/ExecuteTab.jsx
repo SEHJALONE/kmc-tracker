@@ -4,6 +4,8 @@ import { StatTile } from '../ui/Charts';
 import StartButton from './StartButton';
 import { Chips, Empty, Field, JobCard, lasted } from './parts';
 
+const SAFETY_FILES = ['permit', 'lototo'];
+
 function Clock({ since }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
@@ -111,8 +113,9 @@ export default function ExecuteTab({ store, username, supervisor }) {
 
       {running.map(job => (
         <section key={job.id} className="mx-running" aria-label={`Repairing ${job.machineName}`}>
-          <JobCard job={job} open />
+          <JobCard job={job} open store={store} attach={SAFETY_FILES} />
           <div className="kmc-panel mx-form">
+            <p className="mx-hint">Attach the permit to work and the LOTOTO record above if this job needs them (optional).</p>
             <Clock since={job.startedAt} />
             <CompletionForm job={job} store={store} onDone={() => setError('')} />
           </div>
@@ -121,14 +124,14 @@ export default function ExecuteTab({ store, username, supervisor }) {
 
       <div className="mx-list">
         {waiting.map((job, i) => (
-          <JobCard key={job.id} job={job} index={i} open={i === 0 && !running.length}>
+          <JobCard key={job.id} job={job} index={i} open={i === 0 && !running.length} store={store} attach={SAFETY_FILES}>
             <div className="mx-go-wrap"><StartButton onClick={() => start(job)} disabled={busy} /></div>
           </JobCard>
         ))}
       </div>
 
       {doneThisMonth.length > 0 && <h3 className="mx-heading">Completed this month</h3>}
-      <div className="mx-list">{doneThisMonth.map((job, i) => <JobCard key={job.id} job={job} index={i} />)}</div>
+      <div className="mx-list">{doneThisMonth.map((job, i) => <JobCard key={job.id} job={job} index={i} store={store} attach={job.status === 'completed' ? SAFETY_FILES : []} />)}</div>
     </div>
   );
 }

@@ -4,7 +4,7 @@
 import { TOKENS, css, esc, hero, kpiBand, htmlToPdf, pill, safeName, stamp, topBar } from './reportKit';
 import {
   KPI_ROWS, WORK_TYPES, STATUS, computeKpis, downtimeByWorkshop, formatKpi, kpiStatus, spareTotal, trend, urgencyOf, weeklySummary,
-  jobSerial, machineLabel,
+  jobSerial, machineLabel, HSE_CATEGORIES, LIKELIHOODS, FILE_KINDS,
 } from '../data/maintenance';
 
 const FM004 = 'KMC.DPN.03/26-FM004';
@@ -114,6 +114,16 @@ const signature = (label, name, at, image) => `<div style="border:0;padding:0">
   <div style="border:0;height:44px">${/^data:image\/(png|jpeg);base64,/.test(image || '') ? `<img src="${image}" alt="" style="max-height:44px;max-width:180px">` : ''}</div>
   <div>${esc(label)}: ${esc(name || '')} ${esc(date(at))}</div></div>`;
 
+// IMS 5.2: each category ticked with its severity, the likelihood and the risk.
+const hseCard = job => card('Health, safety and environment (IMS risk)', job.risk
+  ? kv([...HSE_CATEGORIES.filter(c => job.hse?.[c.id]).map(c => [c.label, `${job.hse[c.id]}: ${c.levels[job.hse[c.id] - 1]}`]),
+    ['Likelihood', `${job.likelihood}: ${LIKELIHOODS[job.likelihood - 1] || ''}`], ['Risk score', `${job.risk.score} (${job.risk.level})`]])
+  : note('No HSE risk recorded.'));
+const filesCard = job => ((job.files || []).length
+  ? card('Attachments (kept in the tracker)', table(['Kind', 'File', 'Added by', 'Date'],
+    job.files.map(x => [esc(FILE_KINDS[x.kind]?.label || x.kind), esc(x.name), esc(x.by), esc(date(x.at))]), ''))
+  : '');
+
 export function requestFormHtml(job, theme = 'light') {
   const t = TOKENS[theme];
   return `<div class="rp"><style>${css(t)}</style>
@@ -123,6 +133,7 @@ export function requestFormHtml(job, theme = 'light') {
       ${card('Equipment', kv([['Machine name', job.machineName], ['Serial number', jobSerial(job)], ['Workshop', job.workshop], ['Operator or custodian', job.custodian], ['Designation', job.custodianDesignation], ['Station', job.station || job.stationCode]]))}
     </div>
     ${card('Problem description', note([(job.chips || []).join(', '), job.problem].filter(Boolean).join('\n')))}
+    ${hseCard(job)}
     ${card('Urgency', ['critical', 'high', 'medium', 'low'].map(id => { const u = urgencyOf(id); return pill(job.urgency === id ? 'crit' : 'none', `${job.urgency === id ? '[x]' : '[  ]'} ${u.label} (${u.note})`); }).join(' '))}
     ${card('Approval', kv([["Supervisor's name", job.approvedBy], ['Date', date(job.approvedAt)]]) + `<div class="sign" style="--sn:2">${signature('Requester', job.name, job.requestedAt)}${signature('Supervisor', job.approvedBy, job.approvedAt, job.approverSignature)}</div>`)}
     ${card('Response tracking', kv([['Request received', dateTime(job.receivedAt)], ['Work order issued', dateTime(job.orderedAt)], ['Time to first response', hoursText(job.receivedAt, job.startedAt)]]))}
@@ -140,10 +151,12 @@ export function workOrderHtml(job, theme = 'light') {
     </div>
     <div class="grid2" data-break>
       ${card('Order', kv([['Work order ID', job.woId], ['Order date', date(job.orderedAt)], ['Priority', urgencyOf(job.priority || job.urgency).label], ['Date needed', job.dateNeeded], ['Date returned', date(job.closedAt)]]))}
-      ${card('Assignment', kv([['Type of issue', job.typeOfIssue], ['Type of work', WORK_TYPES.find(w => w.id === job.workType)?.label], ['Work assigned to', job.technicianName], ['Designation', job.technicianDesignation]]))}
+      ${card('Assignment', kv([['Type of issue', job.typeOfIssue], ['Type of work', WORK_TYPES.find(w => w.id === job.workType)?.label], ['Work assigned to', job.technicianName], ['Designation', job.technicianDesignation], ['Task', job.task], ['Task of work order', job.parentWoId]]))}
     </div>
     <div class="grid2" data-break>${card('Request description', note([(job.chips || []).join(', '), job.problem, job.instructions].filter(Boolean).join('\n')))}${card('Description of work completed', note(job.workDone))}</div>
     <div class="grid2" data-break>${card('Explanation of incomplete work', note(job.incomplete))}${card('Equipment and tools used', note(job.tools))}</div>
+    ${hseCard(job)}
+    ${filesCard(job)}
     ${card('Remarks', note([job.remarks, job.safetyIncident ? 'A safety incident was reported on this job.' : ''].filter(Boolean).join('\n')))}
     ${card('Spares and supplies used, and labour', table(['SN', 'Description', 'Qty', 'Price per unit', 'Amount'],
       (job.spares || []).map((r, i) => [i + 1, esc(r.description), r.qty, Number(r.price).toLocaleString('en-US'), spareTotal([r]).toLocaleString('en-US')]), 'None recorded.')

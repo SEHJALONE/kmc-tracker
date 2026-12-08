@@ -164,6 +164,11 @@ export function renameForModels(draft, { code, kind, line, name, also = [] }) {
   const key = Object.keys(draft.stations || {}).find(k => canonicalStationCode(k) === canonicalStationCode(code));
   if (key) {
     const st = { ...draft.stations[key] };
+    // A tracker name still blank, or only the code, takes this name too.
+    if (String(name || '').trim() && (!String(st.name || '').trim() || canonicalStationCode(st.name) === canonicalStationCode(key))) {
+      st.name = String(name).trim();
+      st.nameEdited = true;
+    }
     const names = { ...(st.names || {}) };
     for (const k of KINDS) {
       if (!lines.has(lineFor(tc, code, k, line))) continue;

@@ -235,6 +235,20 @@ export function applyCatalog(catalog) {
   MAJOR_STATIONS = computeMajorStations(STATIONS);
 }
 
+// Line id -> its stations, in order, from the live catalog: a station added in
+// Catalog Admin can be given to people at once. Archived ones are left out
+// unless `keep` lists them (a person who still holds one keeps seeing it).
+export function stationsByLine(keep = []) {
+  const map = {};
+  [...SEED_LINES, ...LINES].forEach(l => { map[l.id] ||= []; });
+  Object.entries(STATIONS).forEach(([code, st]) => {
+    if (st.active === false && !keep.includes(code)) return;
+    if (map[st.line]) map[st.line].push({ code, ...st });
+  });
+  Object.values(map).forEach(arr => arr.sort((a, b) => (a.order || 0) - (b.order || 0)));
+  return map;
+}
+
 // Helper: look up a station by code (case-insensitive, spaces→hyphens).
 // Resolves active AND archived stations so historical bus data stays visible.
 // Travel Card files the washing bay as "Washing Bay"; the station database keys

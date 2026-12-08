@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import ThemeSwitch from './ui/ThemeSwitch';
 import { StatTile } from './ui/Charts';
-import { SEED_LINES, SEED_STATIONS } from '../data/stations';
+import { SEED_LINES, STATIONS, stationsByLine } from '../data/stations';
 import { useAccessRequests } from '../hooks/useAccessRequests';
 import { useDynamicUsers } from '../hooks/useDynamicUsers';
 import TabBar from './ui/TabBar';
@@ -9,15 +9,8 @@ import RolePicker from './RolePicker';
 import { ROLES, needsStation, roleLabel, splitRoles } from '../data/roles';
 
 // Build a map: lineId → array of station codes, sorted by order
-function buildStationsByLine() {
-  const map = {};
-  SEED_LINES.forEach(l => { map[l.id] = []; });
-  Object.entries(SEED_STATIONS).forEach(([code, st]) => {
-    if (map[st.line]) map[st.line].push({ code, ...st });
-  });
-  Object.values(map).forEach(arr => arr.sort((a, b) => a.order - b.order));
-  return map;
-}
+// From the live catalog (stations.js), so new stations can be assigned.
+const buildStationsByLine = () => stationsByLine();
 
 // Chassis Line 01 and 02 are two physical lines but one continuous flow —
 // grouped as a single pick for General User so one person can be assigned
@@ -57,7 +50,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
   const AM     = '#f59e0b';
   const fm     = "'Inter', system-ui, sans-serif";
 
-  const stationsByLine = useMemo(buildStationsByLine, []);
+  const stationsByLine = buildStationsByLine();
 
   const { requests, loading: requestsLoading, loadError, refreshRequests, updateRequest: persistRequestUpdate, deleteRequest: persistRequestDelete } = useAccessRequests();
   const { createUser } = useDynamicUsers();
@@ -89,12 +82,12 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
     // Pre-fill from whatever the applicant picked at sign-up (preferredStations)
     // so the admin can approve as-is, or still add/remove before granting —
     // it's a starting point, not a lock.
-    const preferred = (req.preferredStations || []).filter(code => SEED_STATIONS[code]);
+    const preferred = (req.preferredStations || []).filter(code => STATIONS[code]);
     const preselectedStations = {};
     preferred.forEach(code => { preselectedStations[code] = true; });
     const preselectedLines = {};
-    preferred.forEach(code => { preselectedLines[SEED_STATIONS[code].line] = true; });
-    const firstLine = preferred.length ? SEED_STATIONS[preferred[0]].line : '';
+    preferred.forEach(code => { preselectedLines[STATIONS[code].line] = true; });
+    const firstLine = preferred.length ? STATIONS[preferred[0]].line : '';
     const preselectedStationLine = firstLine === 'CHASSIS1' || firstLine === 'CHASSIS2' ? CHASSIS_GROUP_ID : firstLine;
 
     setForm({
@@ -355,7 +348,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
               <div style={{ marginTop: 12, padding: '10px 12px', background: isDark ? 'rgba(16,185,129,0.06)' : 'rgba(16,185,129,0.05)', borderRadius: 10, borderLeft: `2px solid ${GR}` }}>
                 <div style={{ fontSize: 12, color: dim, textTransform: 'uppercase', letterSpacing: '0.04em', fontFamily: fm, marginBottom: 4 }}>Applicant requested (preselected below - adjust as needed)</div>
                 <div style={{ fontSize: 13, color: muted, lineHeight: 1.5 }}>
-                  {selected.preferredStations.filter(c => SEED_STATIONS[c]).map(c => `${c}: ${SEED_STATIONS[c].name}`).join(', ')}
+                  {selected.preferredStations.filter(c => STATIONS[c]).map(c => `${c}: ${STATIONS[c].name}`).join(', ')}
                 </div>
               </div>
             )}

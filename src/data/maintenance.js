@@ -14,6 +14,38 @@ export const URGENCIES = [
 export const urgencyOf = id => URGENCIES.find(u => u.id === id) || URGENCIES[2];
 
 export const PROBLEMS = ['Not starting', 'Abnormal noise', 'Leak', 'Overheating', 'Electrical fault', 'Damaged part', 'Poor output quality', 'Routine service due'];
+// IMS Manual 5.2: the consequence categories, each with its severity 1 to 5,
+// and the likelihood 1 to 4. Risk score = worst severity x likelihood (5.3).
+export const HSE_CATEGORIES = [
+  { id: 'people', label: 'Harm to people', levels: ['No health effect', 'Slight health effect', 'Minor health effect or injury', 'Major health effect or injury', 'Death'] },
+  { id: 'assets', label: 'Damage to assets or financial loss', levels: ['Zero damage', 'Slight damage (down 1 h or less, up to $1,000)', 'Minor damage (1 h to 1 day, $1,000 to $5,000)', 'Major damage (1 to 7 days, $5,000 to $10,000)', 'Extensive damage (7 days to 1 month, over $10,000)'] },
+  { id: 'environment', label: 'Environmental impact', levels: ['Zero effect', 'Slight effect', 'Minor effect', 'Major effect', 'Massive effect'] },
+  { id: 'reputation', label: 'Impact on reputation', levels: ['No impact', 'Slight impact', 'Limited or local impact', 'National impact', 'International impact'] },
+  { id: 'business', label: 'Impact on business performance', levels: ['No impact', 'Customer complaint', 'Loss of process integrity', 'Contract termination', 'Legal implication'] },
+];
+export const SEVERITY_NAMES = ['Zero effect', 'Negligible', 'Marginal', 'Critical', 'Catastrophic'];
+export const LIKELIHOODS = ['Rare', 'Probable', 'Likely', 'Frequent'];
+export const RISK_TONES = { High: '#dc2626', Medium: '#d97706', Low: '#16a34a' };
+
+export function riskOf(hse = {}, likelihood = 0) {
+  const worst = Math.max(0, ...HSE_CATEGORIES.map(c => Number(hse[c.id]) || 0));
+  if (!worst || !likelihood) return null;
+  const score = worst * likelihood;
+  return { score, level: score >= 12 ? 'High' : score >= 6 ? 'Medium' : 'Low' };
+}
+
+export const hseSummary = job => HSE_CATEGORIES.filter(c => job.hse?.[c.id])
+  .map(c => `${c.label} ${job.hse[c.id]} (${c.levels[job.hse[c.id] - 1]})`).join('; ');
+
+// Files kept with a job, and the types each accepts.
+export const FILE_KINDS = {
+  photo: { label: 'Photo', add: 'Add photos', accept: '.jpg,.jpeg,.png,.webp', test: /\.(jpe?g|png|webp)$/i },
+  drawing: { label: 'Drawing', add: 'Add drawing', accept: '.dxf,.dwg,.pdf,.jpg,.jpeg,.png', test: /\.(dxf|dwg|pdf|jpe?g|png)$/i },
+  permit: { label: 'Permit to work', add: 'Add permit to work', accept: '.pdf,.jpg,.jpeg,.png', test: /\.(pdf|jpe?g|png)$/i },
+  lototo: { label: 'LOTOTO', add: 'Add LOTOTO record', accept: '.pdf,.jpg,.jpeg,.png', test: /\.(pdf|jpe?g|png)$/i },
+};
+export const FILE_MAX_BYTES = 15 * 1024 * 1024;
+
 export const ISSUE_TYPES = ['Mechanical', 'Electrical', 'Pneumatic', 'Hydraulic', 'Control or software', 'Civil or facility', 'Service', 'Other'];
 export const WORK_TYPES = [
   { id: 'breakdown', label: 'Breakdown' },
@@ -103,6 +135,7 @@ const round = n => (n == null ? null : Math.round(n * 100) / 100);
 export const spareTotal = spares => sum((spares || []).map(s => (Number(s.qty) || 0) * (Number(s.price) || 0)));
 
 const isBreakdown = j => (j.workType ? j.workType === 'breakdown' : !!j.machineStopped);
+const isRequest = j => !j.parentId;
 
 function scoped(jobs, { workshop, machineId }) {
   return live(jobs).filter(j => (!workshop || j.workshop === workshop) && (!machineId || j.machineId === machineId));
@@ -120,7 +153,7 @@ export function computeKpis({ jobs, machines, period, settings = DEFAULT_SETTING
   const plannedHours = (plannedMinutes(period.start, Math.max(period.start, Math.min(period.end, now)), settings) / 60) * count;
   const downtime = sum(list.map(j => downtimeHours(j, period, settings, now)));
   const uptime = Math.max(0, plannedHours - downtime);
-  const breakdowns = list.filter(j => isBreakdown(j) && within(j.requestedAt, period));
+  const breakdowns = list.filter(j => isRequest(j) && isBreakdown(j) && within(j.requestedAt, period));
   const done = list.filter(j => within(j.completedAt, period));
   const started = list.filter(j => within(j.startedAt, period) && j.receivedAt);
   const issued = list.filter(j => within(j.orderedAt, period));
@@ -181,7 +214,7 @@ const isResolved = j => j.status === 'completed' || j.status === 'closed';
 
 export function weeklySummary({ jobs, period, workshop = '', machineId = '' }) {
   const list = scoped(jobs, { workshop, machineId });
-  const reported = list.filter(j => within(j.requestedAt, period));
+  const reported = list.filter(j => isRequest(j) && within(j.requestedAt, period));
   const resolved = reported.filter(isResolved);
   const repairs = list.filter(j => within(j.completedAt, period) && j.startedAt).map(j => hours(j.completedAt - j.startedAt));
   return {
@@ -217,7 +250,7 @@ export function trend({ jobs, period, workshop = '', machineId = '' }) {
   const list = scoped(jobs, { workshop, machineId });
   return buckets(period).map(b => ({
     label: b.label,
-    reported: list.filter(j => within(j.requestedAt, b)).length,
+    reported: list.filter(j => isRequest(j) && within(j.requestedAt, b)).length,
     resolved: list.filter(j => within(j.completedAt, b)).length,
   }));
 }

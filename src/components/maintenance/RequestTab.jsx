@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import { PROBLEMS, URGENCIES, WORKSHOPS, machineLabel } from '../../data/maintenance';
-import { SEED_LINES, SEED_STATIONS, lookupStation } from '../../data/stations';
-import { Ask, Chips, Empty, Field, JobCard, Select } from './parts';
+import { LINES, stationsByLine, lookupStation } from '../../data/stations';
+import { Ask, Chips, Empty, Field, FilePick, HsePicker, JobCard, PendingFiles, Select, sendFiles } from './parts';
 
-const BLANK = { workshop: '', machineId: '', machineName: '', stationCode: '', custodian: '', custodianDesignation: '', urgency: 'medium', machineStopped: false, chips: [], problem: '' };
+const BLANK = { workshop: '', machineId: '', machineName: '', stationCode: '', custodian: '', custodianDesignation: '', urgency: 'medium', machineStopped: false, chips: [], problem: '', hse: {}, likelihood: 0 };
 
-const ALL_STATIONS = Object.entries(SEED_STATIONS)
-  .sort((a, b) => SEED_LINES.findIndex(l => l.id === a[1].line) - SEED_LINES.findIndex(l => l.id === b[1].line) || (a[1].order || 0) - (b[1].order || 0))
-  .map(([code, st]) => ({ value: code, label: `${code} ${st.name || ''}`.trim() }));
+// Every active station in the live catalog, line by line.
+const allStations = () => {
+  const byLine = stationsByLine();
+  return [...new Set([...LINES.map(l => l.id), ...Object.keys(byLine)])]
+    .flatMap(id => byLine[id] || []).map(st => ({ value: st.code, label: `${st.code} ${st.name || ''}`.trim() }));
+};
 
 const stationFields = code => {
   const st = lookupStation(code);
@@ -24,15 +27,16 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
   const me = store.me;
   const [f, setF] = useState(() => startFrom(initial, me));
   const [other, setOther] = useState(() => !!initial.machineName && !initial.machineId);
+  const [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = changes => setF(v => ({ ...v, ...changes }));
   const machines = useMemo(() => store.machines.filter(m => m.workshop === f.workshop).sort((a, b) => a.name.localeCompare(b.name)), [store.machines, f.workshop]);
   const workshops = useMemo(() => [...new Set([...WORKSHOPS, ...store.machines.map(m => m.workshop)])], [store.machines]);
-  const stations = useMemo(() => {
-    const own = ALL_STATIONS.filter(s => (me.stations || []).includes(s.value));
-    return [...own, ...ALL_STATIONS.filter(s => !own.includes(s))];
-  }, [me.stations]);
+  // Read each time: the catalog can load after the form opens.
+  const all = allStations();
+  const own = all.filter(s => (me.stations || []).includes(s.value));
+  const stations = [...own, ...all.filter(s => !own.includes(s))];
 
   const pickMachine = value => {
     if (value === '__other') { setOther(true); set({ machineId: '', machineName: '' }); return; }
@@ -43,15 +47,19 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
 
   const submit = async e => {
     e.preventDefault();
-    const missing = !f.workshop ? 'Choose the workshop.' : !f.machineName.trim() ? 'Choose the machine.' : !f.problem.trim() && !f.chips.length ? 'Describe the problem.' : '';
+    const missing = !f.workshop ? 'Choose the workshop.' : !f.machineName.trim() ? 'Choose the machine.' : !f.problem.trim() && !f.chips.length ? 'Describe the problem.'
+      : Object.keys(f.hse || {}).length && !f.likelihood ? 'Choose how likely it is (IMS likelihood).' : '';
     if (missing) { setError(missing); return; }
     setBusy(true);
-    const data = { ...f, machineName: f.machineName.trim(), machineStopped: f.urgency === 'critical' || f.machineStopped };
+    const data = { ...f, hse: f.hse || {}, likelihood: f.likelihood || 0, machineName: f.machineName.trim(), machineStopped: f.urgency === 'critical' || f.machineStopped };
+    delete data.files;
     const r = await (send ? send(data) : store.create(data));
+    if (!r.ok) { setBusy(false); setError(r.error); return; }
+    const failed = photos.length ? await sendFiles(store, r.job.id, 'photo', photos) : '';
     setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
-    setError('');
+    setError(failed ? `The request was sent, but a photo was not: ${failed}. Add it again from My requests.` : '');
     setF(startFrom({}, me));
+    setPhotos([]);
     onSent?.(r.job);
   };
 
@@ -106,6 +114,14 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
         onToggle={p => set({ chips: f.chips.includes(p) ? f.chips.filter(x => x !== p) : [...f.chips, p] })} />
       <textarea className="kmc-input" aria-label="Problem description" rows={3} placeholder="Anything else the technician should know" value={f.problem} onChange={e => set({ problem: e.target.value })} />
 
+      <div className="kmc-label">Photos of what needs fixing (optional)</div>
+      <div className="mx-actions">
+        <FilePick kind="photo" label="Add photos" onPick={list => setPhotos(p => [...p, ...list].slice(0, 10))} />
+      </div>
+      <PendingFiles files={photos} onRemove={i => setPhotos(p => p.filter((_, x) => x !== i))} />
+
+      <HsePicker hse={f.hse} likelihood={f.likelihood} onChange={set} />
+
       {error && <div className="mx-error" role="alert">{error}</div>}
       <div className="mx-actions">
         <button type="submit" className="kmc-btn primary" disabled={busy}>{busy ? 'Sending…' : submitLabel}</button>
@@ -136,7 +152,7 @@ export default function RequestTab({ store, username, prefill }) {
           <section aria-label="Waiting for your approval">
             <h3 className="mx-heading">Waiting for your approval ({waiting.length})</h3>
             {waiting.map((job, i) => (
-              <JobCard key={job.id} job={job} index={i} open>
+              <JobCard key={job.id} job={job} index={i} open store={store} attach={['photo']}>
                 <Ask label="Approve" tone="ok" needsText={false} canSign onDone={(_, pin) => store.act(job.id, 'approve', {}, pin)} />
                 <Ask label="Return" onDone={comment => store.act(job.id, 'return', { comment })} />
                 <Ask label="Cancel request" tone="danger" onDone={comment => store.act(job.id, 'cancel', { comment })} />
@@ -153,7 +169,7 @@ export default function RequestTab({ store, username, prefill }) {
               <button type="button" className="kmc-btn sm ghost" onClick={() => setEditing(null)}>Keep as it is</button>
             </div>
           ) : (
-            <JobCard key={job.id} job={job} index={i} open={job.status === 'returned'}>
+            <JobCard key={job.id} job={job} index={i} open={job.status === 'returned'} store={store} attach={['closed', 'cancelled'].includes(job.status) ? [] : ['photo']}>
               {job.status === 'returned' && <button type="button" className="kmc-btn sm primary" onClick={() => setEditing(job.id)}>Correct and send again</button>}
               {['sent', 'returned', 'received'].includes(job.status) && <Ask label="Cancel request" tone="danger" onDone={comment => store.act(job.id, 'cancel', { comment })} />}
             </JobCard>

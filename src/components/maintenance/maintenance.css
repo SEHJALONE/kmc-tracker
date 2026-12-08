@@ -111,3 +111,24 @@
 @media (prefers-reduced-motion: reduce) {
   .mx-card, .mx-machine, .mx-done, .mx-unfold, .mx-progress-bar i.done, .mx-bars i, .mx-ring .arc { animation: none; }
 }
+
+/* HSE risk, tasks and attachments. */
+.mx-card-tags { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; flex: none; }
+.mx-risk { flex: none; padding: 3px 10px; border-radius: 999px; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.mx-hint { margin: 0; color: var(--text-muted); font-size: 12px; }
+.mx-hse { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 12px; border: 0; border-radius: 14px; background: var(--socket-bg); box-shadow: var(--socket-shadow); }
+.mx-hse legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; }
+.mx-hse-row { display: grid; gap: 6px 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; }
+.mx-hse-row .mx-check { min-height: 36px; }
+.mx-hse-row .mx-risk { justify-self: start; grid-column: 1 / -1; font-size: 12.5px; padding: 5px 14px; }
+@media (max-width: 560px) { .mx-hse-row { grid-template-columns: minmax(0, 1fr); } }
+.mx-task { display: grid; gap: 10px 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; padding: 10px 12px; border-radius: 14px; background: var(--socket-bg); box-shadow: var(--socket-shadow); }
+.mx-attachments { display: flex; flex-direction: column; gap: 6px; }
+.mx-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mx-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+.mx-files li > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.mx-files small { color: var(--text-muted); }
+.mx-filepick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mx-filepick label { cursor: pointer; }
+.mx-form > .kmc-btn.sm, .mx-attachments .mx-actions { align-self: flex-start; }
+.mx-task > .kmc-btn { justify-self: start; align-self: center; }

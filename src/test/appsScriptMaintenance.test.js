@@ -68,7 +68,7 @@ describe('maintenance on the server', () => {
   it('lets only maintenance supervisors issue work orders, numbered by month', async () => {
     const a = (await create(sue)).job, b = (await create(sue)).job;
     expect((await act(tech, a.id, 'order', {})).message).toBe('not-allowed');
-    expect((await order(a.id, { technician: 'other' })).message).toBe('That person is not in the maintenance team.');
+    expect((await order(a.id, { technician: 'other' })).message).toBe('Task 1: that person is not in the maintenance team.');
     const first = (await order(a.id)).job, second = (await order(b.id)).job;
     expect(first.woId).toMatch(/^\d{4}001$/);
     expect(second.woId).toMatch(/^\d{4}002$/);
@@ -140,5 +140,62 @@ describe('maintenance on the server', () => {
     expect((await save(tech)).message).toBe('not-allowed');
     await save(chief);
     expect((await list(chief)).settings).toMatchObject({ budgetMonthly: 500000, targets: { mttr: 4 }, hoursPerDay: 8 });
+  });
+
+  it('scores the HSE risk the IMS way: worst severity times likelihood', async () => {
+    expect((await create(op, { hse: { people: 3 } })).message).toBe('Choose how likely it is (IMS likelihood 1 to 4).');
+    const high = (await create(op, { hse: { people: 3, assets: 4, bogus: 5 }, likelihood: 3 })).job;
+    expect(high.hse).toEqual({ people: 3, assets: 4 });
+    expect(high.risk).toEqual({ score: 12, level: 'High' });
+    expect((await create(op, { hse: { environment: 2 }, likelihood: 3 })).job.risk).toEqual({ score: 6, level: 'Medium' });
+    expect((await create(op, { hse: { reputation: 5 }, likelihood: 1 })).job.risk).toEqual({ score: 5, level: 'Low' });
+    expect((await create(op, { hse: {}, likelihood: 0 })).job.risk).toBeNull();
+  });
+
+  it('splits a work order into one work order per person, each in their own list', async () => {
+    await env.call({ action: 'createDynamicUser', ...ADMIN, payload: JSON.stringify({ password: PW, username: 'ann', role: 'user', fullName: 'Ann Tech', email: 'ann@kmc.example', roles: ['mainttech'] }) });
+    const ann = await login('ann');
+    const { job } = await create(sue, { hse: { people: 2 }, likelihood: 2 });
+    const tasks = [
+      { technician: 'tom', dateNeeded: '2026-12-10', task: 'Replace the bearing' },
+      { technician: 'ann', dateNeeded: '2026-12-11', task: 'Rewire the panel' },
+    ];
+    expect((await order(job.id, { tasks: [tasks[0], { ...tasks[1], task: '' }] })).message).toBe('Task 2: say what this person is to do.');
+    const done = await order(job.id, { tasks });
+    expect(done.added).toBe(1);
+    expect(done.job).toMatchObject({ technician: 'tom', task: 'Replace the bearing', status: 'ordered' });
+    const mine = (await list(ann)).jobs;
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ technician: 'ann', task: 'Rewire the panel', parentId: job.id, parentWoId: done.job.woId, status: 'ordered', machineStopped: false, risk: { score: 4, level: 'Low' } });
+    expect(mine[0].woId).not.toBe(done.job.woId);
+    expect((await list(tech)).jobs.map(j => j.id)).toEqual([job.id]);
+    // Reissuing the same request does not make the second work order again.
+    expect((await order(job.id, { tasks })).added).toBe(0);
+    // Tasks added later are new work orders; never on a task's own work order.
+    expect((await act(chief, job.id, 'addTasks', { typeOfIssue: 'Electrical', workType: 'breakdown', tasks: [tasks[1]] })).added).toBe(1);
+    expect((await list(ann)).jobs).toHaveLength(2);
+    expect((await act(chief, mine[0].id, 'addTasks', { typeOfIssue: 'Electrical', workType: 'breakdown', tasks: [tasks[0]] })).message).toBe('That is not possible at this stage.');
+    expect((await act(tech, job.id, 'addTasks', { tasks })).message).toBe('not-allowed');
+  });
+
+  it('keeps photos, drawings and permits, each added by the right people, and hands them back', async () => {
+    const upload = (session, id, kind, name, text = 'hello') => env.call({ action: 'maintUpload', session, id, kind, name, size: text.length, data: Buffer.from(text).toString('base64') });
+    const { job } = await create(op);
+    expect((await upload(op, job.id, 'photo', 'leak.exe')).message).toBe('That type of file is not accepted here.');
+    expect((await upload(other, job.id, 'photo', 'leak.jpg')).message).toBe('not-allowed');
+    const photo = (await upload(op, job.id, 'photo', 'leak.jpg', 'picture')).job.files[0];
+    expect(photo).toMatchObject({ kind: 'photo', name: 'leak.jpg', by: 'Op One' });
+    expect((await upload(op, job.id, 'drawing', 'part.dxf')).message).toBe('not-allowed');
+    expect((await upload(tech, job.id, 'permit', 'ptw.pdf')).message).toBe('not-allowed');
+    await act(sue, job.id, 'approve');
+    expect((await upload(chief, job.id, 'drawing', 'part.dwg')).job.files).toHaveLength(2);
+    await order(job.id);
+    expect((await upload(tech, job.id, 'permit', 'ptw.pdf')).job.files).toHaveLength(3);
+    expect((await upload(tech, job.id, 'lototo', 'lock.png')).job.files).toHaveLength(4);
+    const got = await env.call({ action: 'maintFile', session: tech, id: job.id, file: photo.id });
+    expect(Buffer.from(got.data, 'base64').toString()).toBe('picture');
+    expect((await env.call({ action: 'maintFile', session: other, id: job.id, file: photo.id })).message).toBe('not-allowed');
+    expect((await act(tech, job.id, 'removeFile', { file: photo.id })).message).toBe('not-allowed');
+    expect((await act(op, job.id, 'removeFile', { file: photo.id })).job.files).toHaveLength(3);
   });
 });

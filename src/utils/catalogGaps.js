@@ -63,7 +63,9 @@ function labelFor(draft, code, name) {
     const hit = (list || []).find(x => canonicalStationCode(codeOf(x)) === canonicalStationCode(code));
     if (hit) return hit;
   }
-  return `${code}: ${String(name || code).replace(/\s*\((?:EVS|KDC|KEC)\)\s*\/\s*[-—]\s*\((?:EVS|KDC|KEC)\)\s*$/, '')}`;
+  // A station with no name yet goes on as its code alone, never "T01-07: T01-07".
+  if (!String(name || '').trim()) return code;
+  return `${code}: ${String(name).replace(/\s*\((?:EVS|KDC|KEC)\)\s*\/\s*[-—]\s*\((?:EVS|KDC|KEC)\)\s*$/, '')}`;
 }
 
 const allow = (map, key, fam) => {
@@ -102,6 +104,55 @@ export function fixGap(draft, gap) {
     if (from) draft.acts[`${fam}:${tcCode}`] = [...draft.acts[`${from}:${tcCode}`]];
   }
   return true;
+}
+
+// A station renamed in the Stations tab: the Travel Card labels that still show
+// its code, nothing, or its old name take the new name as well. A name set on
+// the Travel Card itself (different from both) is left alone.
+export function renameOnTravelCard(draft, code, oldName, newName) {
+  const name = String(newName || '').trim();
+  const stale = new Set(['', canonicalStationCode(code), String(oldName || '').trim().toUpperCase()]);
+  let changed = 0;
+  for (const [line, list] of Object.entries(draft.tcLines || {})) {
+    draft.tcLines[line] = (list || []).map(entry => {
+      const c = codeOf(entry);
+      if (canonicalStationCode(c) !== canonicalStationCode(code)) return entry;
+      const shown = String(entry).includes(':') ? String(entry).slice(String(entry).indexOf(':') + 1).trim() : '';
+      if (!stale.has(shown.toUpperCase()) && !stale.has(canonicalStationCode(shown))) return entry;
+      changed++;
+      return name ? `${c}: ${name}` : c;
+    });
+  }
+  return changed;
+}
+
+// A station added on the Travel Card is also put on the Bus Tracker's station
+// list (Stations tab), so it shows by name there and can be given to people.
+// Returns the tracker key, or '' when its line has no tracker line.
+export function ensureTrackerStation(draft, tcLine, code, name) {
+  const key = canonicalStationCode(code);
+  const found = Object.keys(draft.stations || {}).find(k => canonicalStationCode(k) === key);
+  const clean = String(name || '').trim();
+  if (found) {
+    const st = draft.stations[found];
+    // A blank name, or one that only repeats the code, takes the name typed.
+    if (clean && (!String(st.name || '').trim() || canonicalStationCode(st.name) === key)) draft.stations[found] = { ...st, name: clean, nameEdited: true };
+    return found;
+  }
+  const parts = String(tcLine || '').split(/\s+[—–-]\s+(?=(?:EVS|KDC|KEC)\s*$)/);
+  const base = parts[0].trim();
+  const fam = /(EVS|KDC|KEC)\s*$/.exec(String(tcLine || ''))?.[1];
+  const line = (draft.lines || []).find(l => l.label === base)?.id;
+  if (!line) return '';
+  const orders = Object.values(draft.stations || {}).filter(s => s.line === line).map(s => Number(s.order) || 0);
+  draft.stations = {
+    ...(draft.stations || {}),
+    [key]: {
+      name: clean, nameEdited: !!clean, line, order: (orders.length ? Math.max(...orders) : 0) + 1,
+      models: fam ? [fam] : [...KINDS], active: true, effectiveFrom: '', effectiveTo: '', projects: [],
+    },
+  };
+  return key;
 }
 
 // After a station's tracker models change: put it on the Travel Card of every

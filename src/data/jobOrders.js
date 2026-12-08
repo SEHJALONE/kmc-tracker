@@ -423,8 +423,23 @@ export function parseActivitiesCsv(text) {
 
 // Project register CSV. LINES: any of Machine Shop, Paint Shop, Parts Making,
 // separated by ";" (blank = all three).
-export const PROJECT_COLUMNS = ['PROJECT ID', 'PROJECT NAME', 'CLIENT', 'DESCRIPTION', 'LINES'];
-export const PROJECT_TEMPLATE_ROWS = [PROJECT_COLUMNS, ['PRJ-001', 'Steel water tank', 'Client name', '10,000 litre tank, painted', 'Machine Shop; Paint Shop']];
+export const PROJECT_COLUMNS = ['PROJECT ID', 'PROJECT NAME', 'KRA', 'CLIENT', 'DESCRIPTION', 'LINES'];
+export const PROJECT_TEMPLATE_ROWS = [PROJECT_COLUMNS, ['PRJ-001', 'Steel water tank', '1. Key result area name', 'Client name', '10,000 litre tank, painted', 'Machine Shop; Paint Shop']];
+export const projectRow = p => [p.id, p.name, p.kra || '', p.client, p.description, (p.lines || []).join('; ')];
+
+// The project list grouped under its key result areas, in KRA number order;
+// projects with no KRA come last.
+const kraNumber = kra => { const m = /^\s*(\d+)/.exec(kra || ''); return m ? Number(m[1]) : Infinity; };
+export function groupByKra(projects) {
+  const groups = new Map();
+  for (const p of projects) {
+    const key = String(p.kra || '').trim();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  return [...groups].map(([kra, list]) => ({ kra, projects: [...list].sort((a, b) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true })) }))
+    .sort((a, b) => (a.kra ? 0 : 1) - (b.kra ? 0 : 1) || kraNumber(a.kra) - kraNumber(b.kra) || a.kra.localeCompare(b.kra));
+}
 export function parseProjectsCsv(text) {
   const rows = parseCsv(text);
   if (!rows.length) return { projects: [], errors: ['The file is empty.'] };
@@ -441,7 +456,7 @@ export function parseProjectsCsv(text) {
     if (!id && !name) return;
     if (!id || !name) { errors.push(`Row ${i + 2}: needs both a project ID and a name.`); return; }
     const lines = at(r, 'LINES', 'LINE').split(/[;|]/).map(s => s.trim()).map(s => JO_LINES.find(l => l.toLowerCase() === s.toLowerCase())).filter(Boolean);
-    projects.push({ id, name, client: at(r, 'CLIENT', 'CUSTOMER'), description: at(r, 'DESCRIPTION', 'DETAILS'), lines });
+    projects.push({ id, name, kra: at(r, 'KRA', 'KEYRESULTAREA'), client: at(r, 'CLIENT', 'CUSTOMER'), description: at(r, 'DESCRIPTION', 'DETAILS'), lines });
   });
   if (!projects.length && !errors.length) errors.push('No projects found under the headings.');
   return { projects, errors };

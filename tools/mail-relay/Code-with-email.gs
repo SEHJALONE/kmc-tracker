@@ -3095,7 +3095,7 @@ function saveOtherProjects_(params) {
       const name = joClip_(r.name, 120);
       if (!/^[A-Z0-9][A-Z0-9._\/-]*$/.test(id) || !name) { out.invalid.push(id || name || "(blank)"); return; }
       const lines = (Array.isArray(r.lines) ? r.lines : []).filter(function (l) { return JO_LINES.indexOf(l) > -1; });
-      const rec = { id: id, name: name, client: joClip_(r.client, 120), description: joClip_(r.description, 500),
+      const rec = { id: id, name: name, kra: joClip_(r.kra, 160), client: joClip_(r.client, 120), description: joClip_(r.description, 500),
         lines: lines.length ? lines : JO_LINES.slice(), active: r.active !== false, updatedBy: user.username, updatedAt: now };
       let k = -1;
       list.forEach(function (p, i) { if (String(p.id).toUpperCase() === id) k = i; });

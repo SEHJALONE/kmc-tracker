@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { submitAccessRequest } from '../hooks/useAccessRequests';
 import { emailProblem } from '../utils/emailCheck';
-import { SEED_LINES, SEED_STATIONS } from '../data/stations';
+import { SEED_LINES, stationsByLine } from '../data/stations';
 import { useDepartments } from '../data/departments';
 
 export default function SignUpModal({ onClose, theme = 'dark' }) {
@@ -57,12 +57,8 @@ export default function SignUpModal({ onClose, theme = 'dark' }) {
   // Production lines); other divisions simply show none.
   const stationsByLineLabel = useMemo(() => {
     const map = {};
-    SEED_LINES.forEach(l => { map[l.label] = []; });
-    Object.entries(SEED_STATIONS).forEach(([code, st]) => {
-      const line = SEED_LINES.find(l => l.id === st.line);
-      if (line) map[line.label].push({ code, name: st.name, order: st.order });
-    });
-    Object.values(map).forEach(arr => arr.sort((a, b) => a.order - b.order));
+    const byLine = stationsByLine();
+    SEED_LINES.forEach(l => { map[l.label] = (byLine[l.id] || []).map(st => ({ code: st.code, name: st.name, order: st.order })); });
     return map;
   }, []);
 

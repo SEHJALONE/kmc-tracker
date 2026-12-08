@@ -52,7 +52,7 @@ export default function CutListEditor({ items, onChange, materials, showCut = fa
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
               {readOnly
                 ? <strong style={{ fontSize: 16, fontFamily: 'inherit', color: 'var(--text-heading)' }}>{g.spec}</strong>
-                : <input aria-label="Specification" style={{ ...cell, width: 150, fontSize: 15, fontWeight: 700, fontFamily: 'inherit' }} defaultValue={g.spec}
+                : <input aria-label="Specification" placeholder="Specification" style={{ ...cell, width: 150, fontSize: 15, fontWeight: 700, fontFamily: 'inherit' }} defaultValue={g.spec}
                     onBlur={e => { const v = e.target.value.trim(); if (v && v !== g.spec) setGroup(g.spec, { spec: v }); }} />}
               {readOnly
                 ? <span className="kmc-chip"><span>{g.material || 'no material'}</span></span>

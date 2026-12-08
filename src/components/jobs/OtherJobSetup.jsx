@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { JO_LINES, MACHINE_SHOP_LINE, cutListKey, makeItem, makeActivity, parseCutListCsv } from '../../data/jobOrders';
+import { JO_LINES, MACHINE_SHOP_LINE, cutListKey, groupByKra, makeItem, makeActivity, parseCutListCsv } from '../../data/jobOrders';
 import { JOB_ERRORS } from '../../hooks/useJobData';
 import CutListEditor from './CutListEditor';
 import ActivityEditor from './ActivityEditor';
@@ -36,10 +36,11 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
 
   function pickProject(id) {
     setProjectId(id);
-    // A new Machine Shop order starts from the project's saved cut list.
+    // A new Machine Shop order starts from the project's saved cut list, or a blank part to type in.
     const list = jobData.cutLists[cutListKey(id)];
-    if (!job && machine && list && !items.length) setItems(freshItems(list.items));
+    if (!job && machine && !items.length) setItems(list ? freshItems(list.items) : [makeItem({ qty: 1 })]);
   }
+  const typePart = () => setItems(list => [...list, makeItem({ qty: 1, spec: list[list.length - 1]?.spec || '' })]);
   function loadSaved() {
     if (items.length && !window.confirm(`Replace the parts below with the saved ${projectId} cut list?`)) return;
     setItems(freshItems(saved?.items));
@@ -64,7 +65,11 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
     if (!line) return setError(JOB_ERRORS['bad-line']);
     if (!projectId) return setError('Choose the project.');
     const acts = activities.filter(a => a.name.trim());
-    if (machine && !items.some(it => it.cut)) return setError('Tick at least one part to cut.');
+    if (machine && !items.some(it => it.cut)) return setError('Add at least one part to cut.');
+    const unnamed = machine ? items.findIndex(it => it.cut && !it.name && !it.code) : -1;
+    if (unnamed > -1) return setError(`Part ${unnamed + 1} needs a name or a part code.`);
+    const noQty = machine ? items.findIndex(it => it.cut && !(Number(it.qty) > 0)) : -1;
+    if (noQty > -1) return setError(`Part ${noQty + 1} needs a quantity.`);
     if (!machine && !acts.length) return setError(JOB_ERRORS['missing-activities']);
     setBusy(true);
     try {
@@ -95,10 +100,15 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
           <div>
             <label style={label} htmlFor="ojo-project">Project</label>
             <select id="ojo-project" style={inp} value={projectId} onChange={e => pickProject(e.target.value)}>
-              <option value="">Select project…</option>
-              {forLine.map(p => <option key={p.id} value={p.id}>{p.id} · {p.name}</option>)}
+              <option value="">Select KRA deliverable or project…</option>
+              {groupByKra(forLine).map(g => (
+                <optgroup key={g.kra || '-'} label={g.kra || 'Other projects'}>
+                  {g.projects.map(p => <option key={p.id} value={p.id}>{p.id} · {p.name}</option>)}
+                </optgroup>
+              ))}
             </select>
             {!forLine.length && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>No projects{line ? ` for the ${line}` : ''} yet. A supervisor adds them under Other Projects, Projects.</div>}
+            {project?.kra && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>KRA {project.kra}</div>}
           </div>
           <div>
             <label style={label} htmlFor="ojo-due">Due date (optional)</label>
@@ -123,13 +133,14 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
             <div className="kmc-label">Cut list · {items.filter(it => it.cut).length} of {items.length} parts to cut</div>
             <span style={{ flex: 1 }} />
+            <button className="kmc-btn" onClick={typePart}>+ Type a part</button>
             {saved && <button className="kmc-btn ghost" onClick={loadSaved}>Load saved {projectId} cut list ({saved.items.length})</button>}
-            <label className="kmc-btn" style={{ cursor: 'pointer' }}>Upload CSV<input ref={file} type="file" accept=".csv,text/csv" onChange={upload} style={{ display: 'none' }} /></label>
+            <label className="kmc-btn ghost" style={{ cursor: 'pointer' }}>Upload CSV (optional)<input ref={file} type="file" accept=".csv,text/csv" onChange={upload} style={{ display: 'none' }} /></label>
           </div>
           {msg && <div style={{ fontSize: 12, marginBottom: 8, color: msg.startsWith('Error:') ? 'var(--accent-text)' : 'var(--text-secondary)' }}>{msg}</div>}
-          {!saved && !items.length && (
+          {!saved && !items.some(it => it.name || it.code) && (
             <div className="kmc-panel" style={{ padding: '12px 14px', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 }}>
-              No saved cut list for {projectId}. Upload a CSV (same template as the bus cut lists), or add specifications and parts below.
+              No saved cut list for {projectId}. Type the parts below with + Type a part, or upload a CSV if you have one.
             </div>
           )}
           <CutListEditor items={items} onChange={setItems} materials={jobData.materials} showCut />

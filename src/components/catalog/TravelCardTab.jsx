@@ -3,7 +3,7 @@ import { resolveTcCatalog, BUS_MODELS, modelKindOf, codeOf, activityModelTag } f
 import { stationLabelForModel } from '../../data/travelCardSeed';
 import { fetchStationTimes } from '../../hooks/useStationTimes';
 import { canonicalStationCode } from '../../data/stations';
-import { syncStationToTravelCard } from '../../utils/catalogGaps';
+import { syncStationToTravelCard, ensureTrackerStation } from '../../utils/catalogGaps';
 import { lineMatchesStation, lineFamilyOf } from '../../utils/stationLine';
 import { PAINT_LINE, PAINT_TC_LINE, applyPaintProcess } from '../../data/paintShopProcess';
 import { eeProcessOutdated, applyEeProcess } from '../../data/eeTrimProcess';
@@ -125,7 +125,9 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
     if (!c || !line) return;
     if (lineStations.some(s => codeOf(s) === c)) { setCode(c); return; }
     if (!lineMatchesStation(line, c)) { alert(`${c} belongs to ${lineFamilyOf(c)}, not "${line}". Pick that line first, then add the station.`); return; }
-    touch(d => { d.tcLines[line] = [...(d.tcLines[line] || []), `${c}: ${newName.trim() || c}`]; return d; });
+    if (!newName.trim()) return;
+    // Also on the Bus Tracker's list (Stations tab), so it can be given to people.
+    touch(d => { d.tcLines[line] = [...(d.tcLines[line] || []), `${c}: ${newName.trim()}`]; ensureTrackerStation(d, line, c, newName); return d; });
     setCode(c); setNewCode(''); setNewName('');
   };
   const addLine = () => {
@@ -265,7 +267,7 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
           <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
             <input style={{ ...inp, width: 120, fontFamily: 'inherit' }} value={newCode} onChange={e => setNewCode(e.target.value)} placeholder="Code e.g. T03-07" />
             <input style={{ ...inp, flex: 1, minWidth: 160 }} value={newName} onChange={e => setNewName(e.target.value)} placeholder="Station name" onKeyDown={e => e.key === 'Enter' && addStation()} />
-            <button style={btn} onClick={addStation}>+ Add station</button>
+            <button style={btn} disabled={!newCode.trim() || !newName.trim()} title={newName.trim() ? '' : 'Type the station name too'} onClick={addStation}>+ Add station</button>
           </div>
         </div>
       )}

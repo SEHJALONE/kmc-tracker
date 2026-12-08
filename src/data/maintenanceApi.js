@@ -34,6 +34,55 @@ export async function maintCall(action, fields = {}) {
   return { ok: false, error: MESSAGES[json?.message] || json?.message || 'Not saved.' };
 }
 
+// Files travel gzipped and in base64, the way drawings do.
+const through = (blob, stream) => new Response(blob.stream().pipeThrough(stream)).blob();
+async function toBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+const fromBase64 = text => new Blob([Uint8Array.from(atob(text), c => c.charCodeAt(0))]);
+
+// Photos are made smaller before sending: 1600 px on the long side is plenty.
+async function shrink(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || typeof createImageBitmap !== 'function') return file;
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    if (scale === 1 && file.size < 1500000) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const out = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.85));
+    return out ? new File([out], file.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' }) : file;
+  } catch {
+    return file;
+  }
+}
+
+export async function uploadFile(id, kind, file) {
+  const ready = kind === 'photo' ? await shrink(file) : file;
+  const data = await toBase64(await through(ready, new CompressionStream('gzip')));
+  return maintCall('maintUpload', { id, kind, name: ready.name, size: ready.size, data });
+}
+
+export async function downloadFile(jobId, file) {
+  const r = await maintCall('maintFile', { id: jobId, file: file.id });
+  if (!r.ok) return r;
+  const blob = await through(fromBase64(r.data), new DecompressionStream('gzip'));
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return { ok: true };
+}
+
 const EMPTY = { jobs: [], machines: [], technicians: [], settings: DEFAULT_SETTINGS, me: {} };
 
 export function useMaintenance() {
@@ -68,5 +117,8 @@ export function useMaintenance() {
     saveMachines: async machines => apply(await maintCall('maintMachines', { op: 'save', machines })),
     removeMachine: async id => apply(await maintCall('maintMachines', { op: 'remove', id })),
     saveSettings: async settings => apply(await maintCall('maintSettings', { settings })),
+    upload: async (id, kind, file) => apply(await uploadFile(id, kind, file)),
+    download: (jobId, file) => downloadFile(jobId, file),
+    removeFile: async (id, file) => apply(await maintCall('maintAct', { id, act: 'removeFile', data: { file } })),
   };
 }

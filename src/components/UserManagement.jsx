@@ -2,21 +2,14 @@ import { AccessChangeInbox } from './MoreAccess';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import ThemeSwitch from './ui/ThemeSwitch';
 import { StatTile } from './ui/Charts';
-import { SEED_LINES, SEED_STATIONS } from '../data/stations';
+import { SEED_LINES, STATIONS, stationsByLine } from '../data/stations';
 import { useDynamicUsers } from '../hooks/useDynamicUsers';
 import { useDepartments } from '../data/departments';
 import RolePicker from './RolePicker';
 import { ROLES, heldRoles, needsStation, roleLabel, splitRoles } from '../data/roles';
 
-function buildStationsByLine() {
-  const map = {};
-  SEED_LINES.forEach(l => { map[l.id] = []; });
-  Object.entries(SEED_STATIONS).forEach(([code, st]) => {
-    if (map[st.line]) map[st.line].push({ code, ...st });
-  });
-  Object.values(map).forEach(arr => arr.sort((a, b) => a.order - b.order));
-  return map;
-}
+// From the live catalog (stations.js), so new stations can be assigned.
+const buildStationsByLine = () => stationsByLine();
 
 // Chassis Line 01 and 02 are two physical lines but one continuous flow —
 // grouped as a single pick for General User so one person can be assigned
@@ -66,7 +59,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
   const AM     = '#f59e0b';
   const fm     = "'Inter', system-ui, sans-serif";
 
-  const stationsByLine = useMemo(buildStationsByLine, []);
+  const stationsByLine = buildStationsByLine();
 
   const { dynamicUsers: users, loadError, refreshDynamicUsers, updateUser: persistUpdateUser, deleteUser: persistDeleteUser } = useDynamicUsers();
   const [selected, setSelected] = useState(null);
@@ -87,7 +80,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
   function openEdit(user) {
     setSelected(user);
     // Cover every line the user's current stations belong to, not just the first.
-    const stationLines = [...new Set((user.assignedStations || []).map(c => SEED_STATIONS[c]?.line).filter(Boolean))];
+    const stationLines = [...new Set((user.assignedStations || []).map(c => STATIONS[c]?.line).filter(Boolean))];
     setSupervisorLines(Object.fromEntries(stationLines.map(id => [id, true])));
     const existingLines = user.assignedLines?.length
       ? user.assignedLines
@@ -110,7 +103,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
       assignedStations: Object.fromEntries(existingStations.map(c => [c, true])),
       stationLine:      user.assignedStation
         ? (() => {
-            const raw = SEED_STATIONS[user.assignedStation]?.line || '';
+            const raw = STATIONS[user.assignedStation]?.line || '';
             return (raw === 'CHASSIS1' || raw === 'CHASSIS2') ? CHASSIS_GROUP_ID : raw;
           })()
         : '',
