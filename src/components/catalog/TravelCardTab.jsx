@@ -4,7 +4,7 @@ import { stationLabelForModel } from '../../data/travelCardSeed';
 import { fetchStationTimes } from '../../hooks/useStationTimes';
 import { canonicalStationCode } from '../../data/stations';
 import { syncStationToTravelCard, ensureTrackerStation } from '../../utils/catalogGaps';
-import { lineMatchesStation, lineFamilyOf } from '../../utils/stationLine';
+import { lineMatchesStation, lineFamilyOf, splitCodeAndName } from '../../utils/stationLine';
 import { PAINT_LINE, PAINT_TC_LINE, applyPaintProcess } from '../../data/paintShopProcess';
 import { eeProcessOutdated, applyEeProcess } from '../../data/eeTrimProcess';
 import { chassisProcessOutdated, applyChassisProcess } from '../../data/chassisProcess';
@@ -121,13 +121,16 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
   const addStation = () => {
     // Travel Card EE stations are written "T01-07 EE" (space), so keep that
     // whether it is typed "T01-07 EE" or "T01-07-EE".
-    const c = newCode.trim().toUpperCase().replace(/\s+/g, '-').replace(/-EE$/, ' EE');
+    // "T01-07 DOORS" in the code box is the code T01-07 and the name DOORS.
+    const typed = splitCodeAndName(newCode);
+    const c = typed.code.replace(/-EE$/, ' EE');
+    const label = newName.trim() || typed.name;
     if (!c || !line) return;
     if (lineStations.some(s => codeOf(s) === c)) { setCode(c); return; }
     if (!lineMatchesStation(line, c)) { alert(`${c} belongs to ${lineFamilyOf(c)}, not "${line}". Pick that line first, then add the station.`); return; }
-    if (!newName.trim()) return;
+    if (!label) return;
     // Also on the Bus Tracker's list (Stations tab), so it can be given to people.
-    touch(d => { d.tcLines[line] = [...(d.tcLines[line] || []), `${c}: ${newName.trim()}`]; ensureTrackerStation(d, line, c, newName); return d; });
+    touch(d => { d.tcLines[line] = [...(d.tcLines[line] || []), `${c}: ${label}`]; ensureTrackerStation(d, line, c, label); return d; });
     setCode(c); setNewCode(''); setNewName('');
   };
   const addLine = () => {
@@ -267,7 +270,7 @@ export default function TravelCardTab({ draft, touch, inp, btn, ListEditor }) {
           <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
             <input style={{ ...inp, width: 120, fontFamily: 'inherit' }} value={newCode} onChange={e => setNewCode(e.target.value)} placeholder="Code e.g. T03-07" />
             <input style={{ ...inp, flex: 1, minWidth: 160 }} value={newName} onChange={e => setNewName(e.target.value)} placeholder="Station name" onKeyDown={e => e.key === 'Enter' && addStation()} />
-            <button style={btn} disabled={!newCode.trim() || !newName.trim()} title={newName.trim() ? '' : 'Type the station name too'} onClick={addStation}>+ Add station</button>
+            <button style={btn} disabled={!newCode.trim() || !(newName.trim() || splitCodeAndName(newCode).name)} title={newName.trim() ? '' : 'Type the station name too'} onClick={addStation}>+ Add station</button>
           </div>
         </div>
       )}

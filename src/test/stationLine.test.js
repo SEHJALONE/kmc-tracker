@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadScripts } from './gsHarness';
-import { lineFamilyOf, lineBaseOf, lineMatchesStation, correctLineFor } from '../utils/stationLine';
+import { lineFamilyOf, lineBaseOf, lineMatchesStation, correctLineFor, splitCodeAndName } from '../utils/stationLine';
 import { resolveTcCatalog } from '../utils/tcCatalog';
 import { misfiledStations } from '../utils/catalogGuard';
 import { TC_LINES } from '../data/travelCardSeed';
@@ -104,5 +104,21 @@ describe('Apps Script files the station line', () => {
     await env.call({ payload: JSON.stringify(card) });
     const [head, row] = env.rows('submissions');
     expect(row[head.indexOf('production_line')]).toBe('Paint Shop');
+  });
+});
+
+// 8 Dec 2026: "T01-07 DOORS" typed in the code box became the code
+// "T01-07-DOORS" with no name.
+describe('a code and name typed together', () => {
+  it('is split into the code and the name', () => {
+    expect(splitCodeAndName('T01-07 DOORS')).toEqual({ code: 'T01-07', name: 'DOORS' });
+    expect(splitCodeAndName('t01-07: Door fitting')).toEqual({ code: 'T01-07', name: 'Door fitting' });
+    expect(splitCodeAndName('T01-07 - Doors')).toEqual({ code: 'T01-07', name: 'Doors' });
+    expect(splitCodeAndName('T01-07 EE')).toEqual({ code: 'T01-07-EE', name: '' });
+    expect(splitCodeAndName('T01-07-EE Lights')).toEqual({ code: 'T01-07-EE', name: 'Lights' });
+    expect(splitCodeAndName('C01-03-01 EE Cooling')).toEqual({ code: 'C01-03-01-EE', name: 'Cooling' });
+    expect(splitCodeAndName('P09-01')).toEqual({ code: 'P09-01', name: '' });
+    expect(splitCodeAndName('T01-07-DOORS')).toEqual({ code: 'T01-07-DOORS', name: '' });
+    expect(splitCodeAndName('Washing bay')).toEqual({ code: 'WASHING-BAY', name: '' });
   });
 });

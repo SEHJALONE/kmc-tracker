@@ -10,6 +10,7 @@ import { catalogVisibilityChanges, mergeProjectVins, misfiledStations } from '..
 import { mergeProjectProcesses } from '../data/projectProcess';
 import { readLiveCatalog } from '../hooks/useCatalog';
 import { travelCardGaps, fixGap, syncStationToTravelCard, renameOnTravelCard } from '../utils/catalogGaps';
+import { splitCodeAndName } from '../utils/stationLine';
 
 // ── Admin catalog editor ────────────────────────────────────────────────────
 // Edits the shared catalog: bus projects, tracker lines & stations (with
@@ -605,13 +606,17 @@ function StationsTab({ draft, touch, lineOptions }) {
     d.stations[code].projects = cur.includes(pid) ? cur.filter(x => x !== pid) : [...cur, pid];
     return d;
   });
+  const [addNote, setAddNote] = useState('');
   const addStation = () => {
-    const code = newCode.trim().toUpperCase().replace(/\s+/g, '-');
+    // "T01-07 DOORS" is the code T01-07 and the name DOORS, not a code "T01-07-DOORS".
+    const { code, name } = splitCodeAndName(newCode);
     if (!code) return;
+    if (draft.stations[code]) { setAddNote(`${code} is already a station (${draft.stations[code].name || 'no name yet'}). Edit it in the list below.`); setLineFilter(draft.stations[code].line || 'ALL'); setNewCode(''); return; }
+    setAddNote(name ? '' : `${code} added. Type its name in the list below.`);
     touch(d => {
       if (!d.stations[code]) {
         d.stations[code] = {
-          name: '', line: lineFilter !== 'ALL' ? lineFilter : (lineOptions[0]?.id || ''),
+          name, nameEdited: !!name, line: lineFilter !== 'ALL' ? lineFilter : (lineOptions[0]?.id || ''),
           order: Object.keys(d.stations).length + 1, models: [...ALL_MODELS],
           active: true, effectiveFrom: '', effectiveTo: '', projects: [],
         };
@@ -631,9 +636,10 @@ function StationsTab({ draft, touch, lineOptions }) {
           {lineOptions.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}
         </select>
         <div style={{ flex: 1 }} />
-        <input style={{ ...inp, width: 150, fontFamily: 'inherit' }} value={newCode} onChange={e => setNewCode(e.target.value)} placeholder="New code e.g. P09-01" />
+        <input style={{ ...inp, width: 230, fontFamily: 'inherit' }} value={newCode} onChange={e => setNewCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && addStation()} placeholder="Code and name, e.g. P09-01 Sanding" />
         <button style={btn} onClick={addStation}>+ Add station</button>
       </div>
+      {addNote && <div role="status" style={{ fontSize: 12, color: 'var(--text-dim)', margin: '-4px 0 10px' }}>{addNote}</div>}
 
       {codes.map(code => {
         const s = draft.stations[code];

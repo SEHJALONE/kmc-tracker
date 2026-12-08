@@ -61,3 +61,13 @@ export function correctLineFor(line, stationOrCode, busModel = '') {
 export function lineNeedsRepair(line, stationOrCode, busModel = '') {
   return correctLineFor(line, stationOrCode, busModel) !== line;
 }
+
+// "T01-07 DOORS" typed in a code box is a code and a name: { code: 'T01-07',
+// name: 'DOORS' }. An EE suffix stays with the code ("T01-07 EE"). A code with
+// no digits (e.g. "WASHING") is taken whole, with no name.
+export function splitCodeAndName(text) {
+  const raw = String(text || '').trim();
+  const m = /^([A-Za-z]{1,3}\d{1,3}(?:-\d{1,3})*(?:[\s-]EE)?)(?=$|[\s:])[\s:.\-–—]*(.*)$/i.exec(raw);
+  if (!m) return { code: raw.toUpperCase().replace(/\s+/g, '-'), name: '' };
+  return { code: m[1].toUpperCase().replace(/\s+/g, '-'), name: m[2].trim() };
+}
