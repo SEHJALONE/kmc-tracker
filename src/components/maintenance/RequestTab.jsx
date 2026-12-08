@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { PROBLEMS, URGENCIES, WORKSHOPS, machineLabel } from '../../data/maintenance';
 import { LINES, stationsByLine, lookupStation } from '../../data/stations';
-import { Ask, Chips, Empty, Field, FilePick, HsePicker, JobCard, PendingFiles, Select, sendFiles } from './parts';
+import { Ask, Chips, Empty, Field, FilePick, JobCard, PendingFiles, Select, sendFiles } from './parts';
 
-const BLANK = { workshop: '', machineId: '', machineName: '', stationCode: '', custodian: '', custodianDesignation: '', urgency: 'medium', machineStopped: false, chips: [], problem: '', hse: {}, likelihood: 0 };
+const BLANK = { workshop: '', machineId: '', machineName: '', stationCode: '', custodian: '', custodianDesignation: '', urgency: 'medium', machineStopped: false, chips: [], problem: '' };
 
 // Every active station in the live catalog, line by line.
 const allStations = () => {
@@ -47,12 +47,12 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
 
   const submit = async e => {
     e.preventDefault();
-    const missing = !f.workshop ? 'Choose the workshop.' : !f.machineName.trim() ? 'Choose the machine.' : !f.problem.trim() && !f.chips.length ? 'Describe the problem.'
-      : Object.keys(f.hse || {}).length && !f.likelihood ? 'Choose how likely it is (IMS likelihood).' : '';
+    const missing = !f.workshop ? 'Choose the workshop.' : !f.machineName.trim() ? 'Choose the machine.' : !f.problem.trim() && !f.chips.length ? 'Describe the problem.' : '';
     if (missing) { setError(missing); return; }
     setBusy(true);
-    const data = { ...f, hse: f.hse || {}, likelihood: f.likelihood || 0, machineName: f.machineName.trim(), machineStopped: f.urgency === 'critical' || f.machineStopped };
-    delete data.files;
+    const data = { ...f, machineName: f.machineName.trim(), machineStopped: f.urgency === 'critical' || f.machineStopped };
+    // The HSE assessment and files are not part of the request form.
+    for (const k of ['files', 'hse', 'likelihood', 'risk']) delete data[k];
     const r = await (send ? send(data) : store.create(data));
     if (!r.ok) { setBusy(false); setError(r.error); return; }
     const failed = photos.length ? await sendFiles(store, r.job.id, 'photo', photos) : '';
@@ -119,8 +119,6 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
         <FilePick kind="photo" label="Add photos" onPick={list => setPhotos(p => [...p, ...list].slice(0, 10))} />
       </div>
       <PendingFiles files={photos} onRemove={i => setPhotos(p => p.filter((_, x) => x !== i))} />
-
-      <HsePicker hse={f.hse} likelihood={f.likelihood} onChange={set} />
 
       {error && <div className="mx-error" role="alert">{error}</div>}
       <div className="mx-actions">

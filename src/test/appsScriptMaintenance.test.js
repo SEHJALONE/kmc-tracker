@@ -142,26 +142,29 @@ describe('maintenance on the server', () => {
     expect((await list(chief)).settings).toMatchObject({ budgetMonthly: 500000, targets: { mttr: 4 }, hoursPerDay: 8 });
   });
 
-  it('scores the HSE risk the IMS way: worst severity times likelihood', async () => {
-    expect((await create(op, { hse: { people: 3 } })).message).toBe('Choose how likely it is (IMS likelihood 1 to 4).');
-    const high = (await create(op, { hse: { people: 3, assets: 4, bogus: 5 }, likelihood: 3 })).job;
+  it('scores the HSE risk on the work order, the IMS way: worst severity times likelihood', async () => {
+    // The request itself carries no HSE assessment.
+    expect((await create(op, { hse: { people: 5 }, likelihood: 4 })).job.risk).toBeUndefined();
+    const ordered = async hse => order((await create(sue)).job.id, hse);
+    expect((await ordered({ hse: { people: 3 } })).message).toBe('Choose how likely it is (IMS likelihood 1 to 4).');
+    const high = (await ordered({ hse: { people: 3, assets: 4, bogus: 5 }, likelihood: 3 })).job;
     expect(high.hse).toEqual({ people: 3, assets: 4 });
     expect(high.risk).toEqual({ score: 12, level: 'High' });
-    expect((await create(op, { hse: { environment: 2 }, likelihood: 3 })).job.risk).toEqual({ score: 6, level: 'Medium' });
-    expect((await create(op, { hse: { reputation: 5 }, likelihood: 1 })).job.risk).toEqual({ score: 5, level: 'Low' });
-    expect((await create(op, { hse: {}, likelihood: 0 })).job.risk).toBeNull();
+    expect((await ordered({ hse: { environment: 2 }, likelihood: 3 })).job.risk).toEqual({ score: 6, level: 'Medium' });
+    expect((await ordered({ hse: { reputation: 5 }, likelihood: 1 })).job.risk).toEqual({ score: 5, level: 'Low' });
+    expect((await ordered({ hse: {}, likelihood: 0 })).job.risk).toBeNull();
   });
 
   it('splits a work order into one work order per person, each in their own list', async () => {
     await env.call({ action: 'createDynamicUser', ...ADMIN, payload: JSON.stringify({ password: PW, username: 'ann', role: 'user', fullName: 'Ann Tech', email: 'ann@kmc.example', roles: ['mainttech'] }) });
     const ann = await login('ann');
-    const { job } = await create(sue, { hse: { people: 2 }, likelihood: 2 });
+    const { job } = await create(sue);
     const tasks = [
       { technician: 'tom', dateNeeded: '2026-12-10', task: 'Replace the bearing' },
       { technician: 'ann', dateNeeded: '2026-12-11', task: 'Rewire the panel' },
     ];
     expect((await order(job.id, { tasks: [tasks[0], { ...tasks[1], task: '' }] })).message).toBe('Task 2: say what this person is to do.');
-    const done = await order(job.id, { tasks });
+    const done = await order(job.id, { tasks, hse: { people: 2 }, likelihood: 2 });
     expect(done.added).toBe(1);
     expect(done.job).toMatchObject({ technician: 'tom', task: 'Replace the bearing', status: 'ordered' });
     const mine = (await list(ann)).jobs;

@@ -133,7 +133,6 @@ export function requestFormHtml(job, theme = 'light') {
       ${card('Equipment', kv([['Machine name', job.machineName], ['Serial number', jobSerial(job)], ['Workshop', job.workshop], ['Operator or custodian', job.custodian], ['Designation', job.custodianDesignation], ['Station', job.station || job.stationCode]]))}
     </div>
     ${card('Problem description', note([(job.chips || []).join(', '), job.problem].filter(Boolean).join('\n')))}
-    ${hseCard(job)}
     ${card('Urgency', ['critical', 'high', 'medium', 'low'].map(id => { const u = urgencyOf(id); return pill(job.urgency === id ? 'crit' : 'none', `${job.urgency === id ? '[x]' : '[  ]'} ${u.label} (${u.note})`); }).join(' '))}
     ${card('Approval', kv([["Supervisor's name", job.approvedBy], ['Date', date(job.approvedAt)]]) + `<div class="sign" style="--sn:2">${signature('Requester', job.name, job.requestedAt)}${signature('Supervisor', job.approvedBy, job.approvedAt, job.approverSignature)}</div>`)}
     ${card('Response tracking', kv([['Request received', dateTime(job.receivedAt)], ['Work order issued', dateTime(job.orderedAt)], ['Time to first response', hoursText(job.receivedAt, job.startedAt)]]))}

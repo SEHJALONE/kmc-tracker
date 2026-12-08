@@ -67,15 +67,9 @@ describe('maintenance screens', () => {
     fireEvent.change(screen.getByLabelText('Machine'), { target: { value: 'S-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Leak' }));
     fireEvent.click(screen.getByRole('radio', { name: /Critical/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Harm to people' }));
-    fireEvent.change(screen.getByLabelText('Harm to people severity'), { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
-    expect(await screen.findByText('Choose how likely it is (IMS likelihood).')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Likelihood'), { target: { value: '4' } });
-    expect(screen.getByText('High risk 12')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Harm to people' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
     await screen.findByText(/Sent to maintenance/);
-    expect((await job()).risk).toEqual({ score: 12, level: 'High' });
 
     await open('mary', ['maintsup']);
     await screen.findByRole('tab', { name: /Dashboard/i });
@@ -89,8 +83,16 @@ describe('maintenance screens', () => {
     expect(await screen.findByText('Task 1: say what this person is to do.')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove task' })[1]);
     fireEvent.change(screen.getByLabelText('Technician'), { target: { value: 'tom' } });
+    // The HSE assessment is made on the work order.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Harm to people' }));
+    fireEvent.change(screen.getByLabelText('Harm to people severity'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Issue work order' }));
+    expect(await screen.findByText('Choose how likely it is (IMS likelihood).')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Likelihood'), { target: { value: '4' } });
+    expect(screen.getByText('High risk 12')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Issue work order' }));
     await reaches('ordered');
+    expect((await job()).risk).toEqual({ score: 12, level: 'High' });
 
     await open('tom', ['mainttech']);
     await screen.findByRole('tab', { name: /Execut/i });

@@ -47,6 +47,25 @@ function maintFolder_() {
   return folder;
 }
 
+// The HSE assessment, made on the work order: each IMS area ticked with its
+// severity 1-5, and one likelihood 1-4. Returns an error text or "".
+function maintHse_(job, data) {
+  if (data.hse === undefined) return "";
+  var given = data.hse || {};
+  var hse = {};
+  MAINT_HSE.forEach(function (k) {
+    var n = Math.round(Number(given[k]));
+    if (n >= 1 && n <= 5) hse[k] = n;
+  });
+  var l = Math.round(Number(data.likelihood));
+  var likelihood = l >= 1 && l <= 4 ? l : 0;
+  if (Object.keys(hse).length && !likelihood) return "Choose how likely it is (IMS likelihood 1 to 4).";
+  job.hse = hse;
+  job.likelihood = likelihood;
+  job.risk = maintRisk_(hse, likelihood);
+  return "";
+}
+
 // IMS 5.3: risk score = highest severity x likelihood; High 12-20, Medium 6-11, Low 1-5.
 function maintRisk_(hse, likelihood) {
   var worst = 0;
@@ -184,18 +203,6 @@ function maintFill_(job, data) {
   if (data.urgency !== undefined) job.urgency = String(data.urgency);
   if (data.machineStopped !== undefined) job.machineStopped = !!data.machineStopped;
   if (job.urgency === "critical") job.machineStopped = true;
-  if (data.hse !== undefined) {
-    var given = data.hse || {};
-    job.hse = {};
-    MAINT_HSE.forEach(function (k) {
-      var n = Math.round(Number(given[k]));
-      if (n >= 1 && n <= 5) job.hse[k] = n;
-    });
-    var l = Math.round(Number(data.likelihood));
-    job.likelihood = l >= 1 && l <= 4 ? l : 0;
-    if (Object.keys(job.hse).length && !job.likelihood) return "Choose how likely it is (IMS likelihood 1 to 4).";
-    job.risk = maintRisk_(job.hse, job.likelihood);
-  }
   if (!job.workshop) return "Choose the workshop.";
   if (!job.machineName) return "Choose the machine.";
   if (MAINT_URGENCIES.indexOf(job.urgency) < 0) return "Choose how urgent it is.";
@@ -401,6 +408,9 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
       picked.push({ tech: tech, dateNeeded: String(tasks[t].dateNeeded), task: maintText_(tasks[t].task, 600) });
     }
     if (!picked.length) return { message: "Add at least one task." };
+    // The HSE assessment goes on the request and every work order made from it.
+    var hseWrong = maintHse_(job, data);
+    if (hseWrong) return { message: hseWrong };
     var shared = {
       orderedBy: user.fullName || user.username, typeOfIssue: maintText_(data.typeOfIssue, 60), workType: data.workType,
       priority: MAINT_URGENCIES.indexOf(data.priority) > -1 ? data.priority : job.urgency, instructions: maintText_(data.instructions, 1000),
