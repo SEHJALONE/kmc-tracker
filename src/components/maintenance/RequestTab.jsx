@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { PROBLEMS, URGENCIES, WORKSHOPS, machineLabel } from '../../data/maintenance';
+import { PROBLEMS, URGENCIES, WORKSHOPS, machineLabel, isOutOfHours } from '../../data/maintenance';
 import { LINES, stationsByLine, lookupStation } from '../../data/stations';
 import { Ask, Chips, Empty, Field, FilePick, JobCard, PendingFiles, Select, sendFiles } from './parts';
 
@@ -64,6 +64,7 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
   };
 
   const now = new Date();
+  const afterHours = isOutOfHours(now.getTime(), store.settings);
   return (
     <form className="kmc-panel mx-form" onSubmit={submit} aria-label="Maintenance request">
       <header className="mx-form-head">
@@ -120,6 +121,11 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
       </div>
       <PendingFiles files={photos} onRemove={i => setPhotos(p => p.filter((_, x) => x !== i))} />
 
+      {afterHours && (
+        <div className="mx-note" role="note">
+          It is outside working hours, so this request goes straight to maintenance. Your supervisor approves it afterwards.
+        </div>
+      )}
       {error && <div className="mx-error" role="alert">{error}</div>}
       <div className="mx-actions">
         <button type="submit" className="kmc-btn primary" disabled={busy}>{busy ? 'Sending…' : submitLabel}</button>
@@ -140,7 +146,9 @@ export default function RequestTab({ store, username, prefill }) {
       <div>
         {sent && (
           <div className="kmc-panel mx-done" role="status">
-            {sent.status === 'sent' ? 'Sent to your supervisor for approval.' : 'Sent to maintenance.'}
+            {sent.status === 'sent' ? 'Sent to your supervisor for approval.'
+              : sent.outOfHours && !sent.approvedAt ? 'Sent to maintenance out of working hours. Your supervisor approves it afterwards.'
+              : 'Sent to maintenance.'}
           </div>
         )}
         <RequestForm key={prefill?.machineId || 'new'} store={store} initial={prefill || {}} onSent={setSent} />

@@ -163,7 +163,7 @@ function appendBusLog(vin, sub) {
   LS.set(key, [...LS.get(key, []), slim].slice(-200));
 }
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { downloadStationReport, downloadBusReport } from '../export/travelCardReport';
 import { fileCard } from '../data/cardOutbox';
 import { sessionUser } from '../data/session';
@@ -200,6 +200,7 @@ import CardSignoff, { SignOffSection, PinField, useMySignature } from './SignOff
 import { rememberActivity } from '../utils/stationActivities';
 import { signCard, signatureErrorText } from '../data/signature';
 import { cachedProfile } from '../data/profile';
+import { useStaff, tidyName, canonicalName } from '../data/staff';
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 const R = "#dc2626";
@@ -336,14 +337,22 @@ function Tag({ label, onDel }) {
     </div>
   );
 }
-function AddRow({ placeholder, onAdd }) {
+// `options`: names to suggest while typing (the staff list); `hint(v)` says
+// what will be added for what is typed, when that differs.
+function AddRow({ placeholder, onAdd, options = null, hint = null }) {
   const [v, setV] = useState("");
+  const listId = options ? `add-row-${placeholder.replace(/[^a-z]/gi, "")}` : undefined;
+  const note = hint && v.trim() ? hint(v) : "";
   return (
-    <div style={css.addRow}>
-      <input style={css.addInp} value={v} onChange={e => setV(e.target.value)} placeholder={placeholder}
-        onKeyDown={e => e.key === "Enter" && (onAdd(v), setV(""))} />
-      <button style={css.addBtn} onClick={() => { onAdd(v); setV(""); }}>+ ADD</button>
-    </div>
+    <>
+      <div style={css.addRow}>
+        <input style={css.addInp} value={v} onChange={e => setV(e.target.value)} placeholder={placeholder} list={listId} aria-label={placeholder}
+          onKeyDown={e => e.key === "Enter" && (onAdd(v), setV(""))} />
+        <button style={css.addBtn} onClick={() => { onAdd(v); setV(""); }}>+ ADD</button>
+      </div>
+      {options && <datalist id={listId}>{options.map(o => <option key={o} value={o} />)}</datalist>}
+      {note && <div style={{ ...css.note, marginTop: 4 }}>{note}</div>}
+    </>
   );
 }
 
@@ -433,6 +442,17 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
   // Staff (per station — pool is station-scoped, loaded dynamically in onStation)
   const [operators, setOperators] = useState([]);
+  // The staff list: names to suggest, and the right spelling of names on file.
+  const { staff } = useStaff();
+  const staffNames = useMemo(() => staff.map(p => p.name), [staff]);
+  // Names remembered from older cards or the manpower allocation, in the list's
+  // spelling (two spellings of one person become one tick box).
+  useEffect(() => {
+    if (!staff.length) return;
+    const fix = list => [...new Set(list.map(n => tidyName(n, staff)))];
+    setOperators(prev => { const next = fix(prev); return next.join("|") === prev.join("|") ? prev : next; });
+    setSelOps(prev => { const next = fix(prev); return next.join("|") === prev.join("|") ? prev : next; });
+  }, [staff, operators.join("|")]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [selOps, setSelOps] = useState([]);
 
   // Reviewers — global list, separate from station operators
@@ -694,8 +714,12 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
       // Assigned stations can sit on different lines (chassis + trim). Keep the
       // line of the station already chosen (e.g. from a Start/End task) instead
       // of jumping to the first assigned station's line.
-      const keep = curCode && resolved.find(r => sameStationCode(r.station.split(":")[0].trim(), curCode));
-      setCurLine((keep || resolved[0]).lineName);
+      // A card opened from a task keeps the task's station and line, even when
+      // that station is not one of the assigned ones.
+      const keepCode = curCode || String(taskPrefill?.stationCode || "").trim();
+      const keep = keepCode && resolved.find(r => sameStationCode(r.station.split(":")[0].trim(), keepCode));
+      const taskLine = !keep && keepCode ? tc.lineForStation(keepCode, busModel, "") : null;
+      setCurLine(keep ? keep.lineName : (taskLine || resolved[0].lineName));
       setLockedStationOptions(resolved.map(r => r.station));
       setLockedLineOf(Object.fromEntries(resolved.map(r => [r.station, r.lineName])));
     }
@@ -780,6 +804,15 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // line box: C01-xx is always Chassis Line 01 (see src/utils/stationLine.js).
   const saveLine = (curCode && tc.lineForStation(curCode, busModel, curLine)) || curLine;
   const lineMismatch = !!curCode && !lineMatchesStation(saveLine, curCode);
+  // The line box always shows the station's own line. Whatever set the line
+  // last (assigned stations, a task, a restored session), a chosen station
+  // wins, so a Paint Shop station never shows under Machine Shop.
+  useEffect(() => {
+    if (!curCode) return;
+    const ln = tc.lineForStation(curCode, busModel, curLine);
+    if (ln && ln !== curLine) setCurLine(ln);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [curCode, curLine, busModel, catalog]);
 
   // Bus projects offered in the dropdown: union of locally-remembered projects
   // (which carry VIN memory) and active catalog projects added by an admin.
@@ -859,8 +892,10 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     // The line always follows the station: a C01-02 card is Chassis Line 01
     // whatever the line box said before (assigned-station resets, Start/End
     // prefill, a restored session).
+    // Always set it: comparing with curLine here reads a stale value when
+    // another effect changed the line in the same render (Close and fill).
     const stLine = tc.lineForStation(code, busModel, curLine);
-    if (stLine && stLine !== curLine) setCurLine(stLine);
+    if (stLine) setCurLine(stLine);
     // A "KEC:T01-05"-style row in the Station Times sheet wins over the bare
     // code, since the KEC reuses some codes for different work.
     const mins = stationTimesApi
@@ -1422,7 +1457,9 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
                 <button style={{ background: "none", border: "none", cursor: "pointer", color: T.dimmer, fontSize: 13 }} onClick={() => { const newOps = operators.filter(x => x !== op); setOperators(newOps); setSelOps(prev => prev.filter(x => x !== op)); if (curCode) LS.set(`kmc_station_ops_${curCode}`, newOps); }}>×</button>
               </label>)}
             </div>
-            <AddRow placeholder="Add staff member name…" onAdd={n => { if (!n.trim()) return; const newOps = [...operators, n.trim()]; setOperators(newOps); setSelOps(prev => [...prev, n.trim()]); if (curCode) LS.set(`kmc_station_ops_${curCode}`, newOps); }} />
+            <AddRow placeholder="Add staff member name…" options={staffNames}
+              hint={v => { if (!staff.length) return ""; const t = tidyName(v, staff); return t !== v.trim() ? `Will be added as ${t}` : canonicalName(v, staff) ? "" : "Not on the staff list: it is kept as typed."; }}
+              onAdd={n => { if (!n.trim()) return; const name = tidyName(n, staff); if (operators.includes(name)) { setSelOps(prev => prev.includes(name) ? prev : [...prev, name]); return; } const newOps = [...operators, name]; setOperators(newOps); setSelOps(prev => [...prev, name]); if (curCode) LS.set(`kmc_station_ops_${curCode}`, newOps); }} />
             <div style={{ ...css.fld, marginTop: 14 }}>
               <label style={css.lbl_}>PPE required</label>
               {!ppeTouched && selOps.length > 0 && <div style={{ ...css.note, marginBottom: 6 }}>Prefilled with one per staff member on duty - correct any that differ.</div>}

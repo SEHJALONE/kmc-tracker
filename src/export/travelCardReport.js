@@ -182,12 +182,32 @@ export function stationReportHTML(sub, { theme = 'light' } = {}) {
 // ── FULL BUS REPORT ─────────────────────────────────────────────────────────
 // Summarises every travel card filed for one VIN. Where the same station was
 // filed more than once (e.g. an edit or a re-do), the latest card wins.
-export function summariseBus(cards) {
+// The line a card belongs to, by its label ("Chassis Line 01"), for grouping.
+export function cardLineLabel(c) {
+  const st = STATIONS[String(c.stationCode || '').toUpperCase()];
+  const fromStation = st && LINES.find(l => l.id === st.line)?.label;
+  return baseLine(c.line) || fromStation || 'Other';
+}
+const LINE_ORDER = Object.fromEntries(LINES.map((l, i) => [l.label, i]));
+const byLineOrder = (a, b) => (LINE_ORDER[a] ?? 99) - (LINE_ORDER[b] ?? 99) || String(a).localeCompare(String(b));
+
+// The latest card per station for one VIN (a re-filed station keeps its newest card).
+export function latestCardPerStation(cards) {
   const byCode = new Map();
   for (const c of [...cards].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))) {
     byCode.set(String(c.stationCode || c.station || '').toUpperCase(), c);
   }
-  const latest = [...byCode.values()];
+  return byCode;
+}
+
+// `only` (optional): a Set of station codes to report on. Stations left out
+// still count towards "build progress by line", so the coverage figure stays
+// honest, but nothing else in the report uses them.
+export function summariseBus(cards, { only = null } = {}) {
+  const byCode = latestCardPerStation(cards);
+  const pick = only ? new Set([...only].map(x => String(x).toUpperCase())) : null;
+  const latest = [...byCode.entries()].filter(([code]) => !pick || pick.has(code)).map(([, c]) => c);
+  const leftOut = byCode.size - latest.length;
   const first = latest[0] || {};
   const model = (latest.find(c => c.busModel) || first).busModel || '';
   const fam = modelFamilyOf(model);
@@ -213,14 +233,19 @@ export function summariseBus(cards) {
     if (!dt) continue;
     for (const m of dt.selMs || []) causeTotals[m] = (causeTotals[m] || 0) + (Number(dt.causeTimes?.[m]) || 0);
   }
+  // Consumables, whole bus and per line.
   const consumables = {};
+  const consByLine = {};
   for (const c of latest) {
+    const line = cardLineLabel(c);
     const add = (name, qty) => {
       const k = String(name).trim(); if (!k) return;
       const n = Number(qty);
-      const e = (consumables[k] ||= { name: k, qty: 0, stations: new Set() });
-      if (Number.isFinite(n)) e.qty += n;
-      e.stations.add(c.stationCode);
+      for (const bucket of [consumables, (consByLine[line] ||= {})]) {
+        const e = (bucket[k] ||= { name: k, qty: 0, stations: new Set() });
+        if (Number.isFinite(n)) e.qty += n;
+        e.stations.add(c.stationCode);
+      }
     };
     Object.entries(c.resourcesUsed || {}).forEach(([n, q]) => { if (Number(q) > 0) add(n, q); });
     (c.otherResources || []).forEach(r => { if (Number(r.qty) > 0) add(r.name, r.qty); });
@@ -231,32 +256,41 @@ export function summariseBus(cards) {
       if (['incomplete', 'issue', 'rework'].includes(s)) exceptions.push({ code: c.stationCode, activity: a, status: s });
     }
   }
+  // Staff, whole bus and per line: how many stations each person worked.
   const team = {};
-  for (const c of latest) for (const o of c.operators || []) team[o] = (team[o] || 0) + 1;
+  const teamByLine = {};
+  for (const c of latest) {
+    const t = (teamByLine[cardLineLabel(c)] ||= {});
+    for (const o of c.operators || []) { team[o] = (team[o] || 0) + 1; t[o] = (t[o] || 0) + 1; }
+  }
+  const sortTeam = t => Object.entries(t).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const sortCons = c => Object.values(c).sort((a, b) => b.qty - a.qty);
 
   const times = latest.flatMap(c => [c.clockIn, c.clockOut, c.timestamp]).map(x => new Date(x)).filter(d => !isNaN(d));
   return {
     cards: latest, vin: first.vin || '', project: (latest.find(c => c.project) || first).project || '', model, fam,
     actual, designed, downtimeCards, approved, lines, totalMajor, loggedMajor, causeTotals,
-    consumables: Object.values(consumables).sort((a, b) => b.qty - a.qty),
-    exceptions, team: Object.entries(team).sort((a, b) => b[1] - a[1]),
+    consumables: sortCons(consumables),
+    consumablesByLine: Object.keys(consByLine).sort(byLineOrder).map(line => ({ line, items: sortCons(consByLine[line]) })),
+    exceptions, team: sortTeam(team),
+    teamByLine: Object.keys(teamByLine).sort(byLineOrder).map(line => ({ line, people: sortTeam(teamByLine[line]) })).filter(g => g.people.length),
+    leftOut,
     from: times.length ? new Date(Math.min(...times)) : null, to: times.length ? new Date(Math.max(...times)) : null,
   };
 }
 
-export function busReportHTML(cards, { theme = 'light' } = {}) {
+export function busReportHTML(cards, { theme = 'light', only = null } = {}) {
   const t = TOKENS[theme] || TOKENS.light;
-  const S = summariseBus(cards);
+  const S = summariseBus(cards, { only });
   const v = S.actual - S.designed;
   const eff = S.actual > 0 && S.designed > 0 ? Math.round((S.designed / S.actual) * 100) : null;
   const cover = S.totalMajor ? Math.round((S.loggedMajor / S.totalMajor) * 100) : 0;
 
   // Station log grouped by line, in line order then station order.
-  const lineOrder = Object.fromEntries(LINES.map((l, i) => [l.label, i]));
   const groups = {};
-  for (const c of S.cards) (groups[baseLine(c.line) || 'Other'] ||= []).push(c);
+  for (const c of S.cards) (groups[cardLineLabel(c)] ||= []).push(c);
   const orderOf = c => STATIONS[String(c.stationCode || '').toUpperCase()]?.order ?? 999;
-  const groupNames = Object.keys(groups).sort((a, b) => (lineOrder[a] ?? 99) - (lineOrder[b] ?? 99));
+  const groupNames = Object.keys(groups).sort(byLineOrder);
   const logRows = groupNames.map(g => `<tr class="band"><td colspan="6">${esc(g)} · ${groups[g].length} station${groups[g].length === 1 ? '' : 's'}</td></tr>` +
     groups[g].sort((a, b) => orderOf(a) - orderOf(b)).map(c => {
       const cv = variance(c);
@@ -279,7 +313,7 @@ export function busReportHTML(cards, { theme = 'light' } = {}) {
     ${hero({
       kicker: `${S.model || 'Bus'} · ${S.project || 'No project'}`,
       title: `VIN ${S.vin || '-'}`,
-      metaHtml: `<b>${S.cards.length}</b> station cards · <b>${S.loggedMajor}</b> of ${S.totalMajor} production stations logged<br/>${S.from ? `${fmtDate(S.from)} → ${fmtDate(S.to)}` : ''}`,
+      metaHtml: `<b>${S.cards.length}</b> station cards${S.leftOut ? ` (${S.leftOut} left out of this report)` : ''} · <b>${S.loggedMajor}</b> of ${S.totalMajor} production stations logged<br/>${S.from ? `${fmtDate(S.from)} → ${fmtDate(S.to)}` : ''}`,
       badgeHtml: pill(cover >= 100 ? 'ok' : 'info', `${cover}% of build logged`) + pill(S.approved === S.cards.length && S.cards.length ? 'ok' : 'warn', `${S.approved}/${S.cards.length} approved`),
       render: MODEL_RENDER[S.model],
     })}
@@ -297,21 +331,23 @@ export function busReportHTML(cards, { theme = 'light' } = {}) {
     <div class="card"><h3>Station log</h3>
       ${S.cards.length ? `<table><thead><tr><th>Code</th><th>Station</th><th class="num">Time</th><th class="num">Variance</th><th class="num">Activities</th><th class="num">Status</th></tr></thead><tbody>${logRows}</tbody></table>` : '<div class="empty">No travel cards filed for this VIN yet.</div>'}
     </div>
-    <div class="grid2">
+    <div>
       <div class="card" data-break><h3>Downtime by cause</h3>
         ${causes.length ? causes.map(([m, mins]) => `<div class="msrow" style="grid-template-columns:120px 1fr 56px"><div class="nm">${esc(m)}</div><div class="bar crit"><i style="width:${Math.round((mins / maxCause) * 100)}%"></i></div><div class="pc">${mins} min</div></div>`).join('') : '<div class="empty">No downtime causes recorded.</div>'}
       </div>
-      <div class="card" data-break><h3>Team <span class="cnt">${S.team.length} people</span></h3>
-        <div class="ops">${S.team.map(([n, k]) => `<span class="op">${esc(n)} · ${k}</span>`).join('') || '<span class="empty">No operators recorded</span>'}</div>
-      </div>
+    </div>
+    <div class="card" data-break><h3>Staff by line <span class="cnt">${S.team.length} people</span></h3>
+      ${S.teamByLine.length ? S.teamByLine.map(g => `<div data-break style="margin-top:8px"><div class="lineband">${esc(g.line)} · ${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}</div>
+        <div class="ops">${g.people.map(([n, k]) => `<span class="op">${esc(n)} · ${k} station${k === 1 ? '' : 's'}</span>`).join('')}</div></div>`).join('') : '<div class="empty">No operators recorded.</div>'}
     </div>
     <div class="card"><h3>Activity exceptions <span class="cnt">${S.exceptions.length}</span></h3>
       ${S.exceptions.length ? `<table><thead><tr><th>Station</th><th>Activity</th><th class="num">Status</th></tr></thead><tbody>
         ${S.exceptions.map(x => `<tr data-break><td class="code"><b>${esc(x.code)}</b></td><td>${esc(x.activity)}</td><td class="num">${actPill(x.status)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Every recorded activity was completed.</div>'}
     </div>
-    <div class="card"><h3>Consumables used <span class="cnt">${S.consumables.length} items</span></h3>
-      ${S.consumables.length ? `<table><thead><tr><th>Item</th><th>Stations</th><th class="num">Total qty</th></tr></thead><tbody>
-        ${S.consumables.map(c => `<tr data-break><td>${esc(c.name)}</td><td class="muted">${esc([...c.stations].join(', '))}</td><td class="num"><b>${esc(Math.round(c.qty * 100) / 100)}</b></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No consumables recorded.</div>'}
+    <div class="card"><h3>Consumables by line <span class="cnt">${S.consumables.length} items</span></h3>
+      ${S.consumablesByLine.length ? `<table><thead><tr><th>Item</th><th>Stations</th><th class="num">Qty</th></tr></thead><tbody>
+        ${S.consumablesByLine.map(g => `<tr class="band" data-break><td colspan="3">${esc(g.line)} · ${g.items.length} item${g.items.length === 1 ? '' : 's'}</td></tr>` +
+          g.items.map(c => `<tr data-break><td>${esc(c.name)}</td><td class="muted">${esc([...c.stations].join(', '))}</td><td class="num"><b>${esc(Math.round(c.qty * 100) / 100)}</b></td></tr>`).join('')).join('')}</tbody></table>` : '<div class="empty">No consumables recorded.</div>'}
     </div>
   </div>`;
 }
@@ -333,6 +369,6 @@ export async function downloadStationReport(sub, { theme = 'light', save = true 
   return htmlToPdf(stationReportHTML(sub, { theme }), { theme, save, fileName: stationReportFileName(sub), footer: DOC_FOOTER });
 }
 
-export function downloadBusReport(cards, { theme = 'light', vin = '', save = true } = {}) {
-  return htmlToPdf(busReportHTML(cards, { theme }), { theme, save, fileName: busReportFileName(vin || cards[0]?.vin), footer: DOC_FOOTER });
+export function downloadBusReport(cards, { theme = 'light', vin = '', save = true, only = null } = {}) {
+  return htmlToPdf(busReportHTML(cards, { theme, only }), { theme, save, fileName: busReportFileName(vin || cards[0]?.vin), footer: DOC_FOOTER });
 }

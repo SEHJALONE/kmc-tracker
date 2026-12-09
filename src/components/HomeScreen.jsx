@@ -31,7 +31,7 @@ export default function HomeScreen({
   onSelectAccessRequests, onSelectUserManagement, onSelectDailyFleetLog, onSelectCostEstimation,
   onSelectMySubmissions, onSelectTypeApprovals = null, onSelectJobOrders = null, onSelectShopFloor = null,
   onSelectOtherProjects = null, onSelectMyJobs = null, onSelectDrawings = null, onSelectMaintenance = null,
-  onSelectSettings = null, userName = '', username = '', userPhoto = '', onLogout, theme, toggleTheme,
+  onSelectSettings = null, onSelectStaffList = null, onSelectPerformance = null, userName = '', username = '', userPhoto = '', onLogout, theme, toggleTheme,
   role, canAccessTracker = true, hasCeeAccess = false, counts = {}, isProdMgmt = false,
 }) {
   const logo = theme === 'dark' ? '/kmc logo 2.png' : '/kmc logo.png';
@@ -58,6 +58,8 @@ export default function HomeScreen({
     onSelectTypeApprovals && { name: 'VIN Register', what: "Upload a project's VINs", onClick: onSelectTypeApprovals, img: [BUS(4), BUS(3)], tint: '#4338ca' },
     hasCeeAccess && onSelectCostEstimation && { name: 'Cost Estimation', what: 'Machines, rates, cost report', onClick: onSelectCostEstimation, img: [BUS(4), BUS(2)], tint: '#0f766e' },
     isSystemAdmin && onSelectAccessRequests && { name: 'Access Requests', what: 'Grant access to new people', onClick: onSelectAccessRequests, img: [BUS(4), BUS(2)], tint: '#1e3a5f' },
+    onSelectPerformance && { name: 'Performance', what: 'Stations worked, time and on-time cards', onClick: onSelectPerformance, img: [BUS(3), BUS(4)], tint: '#be123c' },
+    onSelectStaffList && { name: 'Staff List', what: 'Names for cards, linked to accounts', onClick: onSelectStaffList, img: [BUS(2), BUS(1)], tint: '#475569' },
     isSystemAdmin && onSelectUserManagement && { name: 'User Management', what: 'Roles, stations, access rights', onClick: onSelectUserManagement, img: [BUS(1), BUS(3)], tint: '#7c3aed' },
     (isSystemAdmin || isProdMgmt) && { name: 'DPN Scoreboard', what: 'IMS objectives and KPIs', onClick: onSelectScoreboard, img: [BUS(2), BUS(4)], tint: '#7a1417', tag: 'In development' },
     isSystemAdmin && { name: 'Shift Handover', what: 'Log, acknowledge, flags', onClick: onSelectHandover, img: [BUS(3), BUS(1)], tint: '#b8860b', tag: 'In development' },
@@ -81,7 +83,7 @@ export default function HomeScreen({
 
       <header style={{ textAlign: 'center' }}>
         <img src={logo} alt="Kiira Motors Corporation" style={{ height: 48, width: 'auto' }} />
-        <h1 className="kmc-title" style={{ margin: '10px 0 0' }}>Bus Production Tracker</h1>
+        <h1 className="kmc-title" style={{ margin: '10px 0 0' }}>Production Tracker</h1>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
           {firstName ? `Signed in as ${firstName}.` : 'Choose where to go.'}
         </div>

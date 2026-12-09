@@ -46,6 +46,7 @@
 .mx-ask .kmc-input { flex: 1 1 160px; width: auto; }
 .mx-ask .kmc-input.mx-pin { flex: 0 1 190px; }
 .mx-error { color: var(--accent-text); font-size: 13px; font-weight: 600; }
+.mx-note { border-left: 3px solid #d97706; background: rgba(217, 119, 6, 0.08); padding: 8px 12px; border-radius: 6px; font-size: 13px; color: var(--text-primary); margin: 8px 0; }
 .mx-warn { color: var(--warning-color, #d97706); font-size: 13px; }
 .mx-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; margin-bottom: 12px; }
 .mx-done { padding: 12px 14px; margin-bottom: 12px; font-weight: 700; color: var(--text-heading); border-left: 5px solid #20c464; animation: mx-rise .45s both; }
@@ -132,3 +133,13 @@
 .mx-filepick label { cursor: pointer; }
 .mx-form > .kmc-btn.sm, .mx-attachments .mx-actions { align-self: flex-start; }
 .mx-task > .kmc-btn { justify-self: start; align-self: center; }
+
+/* Dashboard figures open the jobs behind them. */
+.mx-drill-link { all: unset; display: block; cursor: pointer; border-radius: 12px; transition: transform .15s, box-shadow .15s; }
+.mx-drill-link:hover { transform: translateY(-2px); }
+.mx-drill-link:focus-visible, .mx-drill-bar:focus-visible, .mx-drill-row:focus-visible { outline: 2px solid var(--accent, #2492b3); outline-offset: 2px; }
+.mx-drill-bar { cursor: pointer; }
+.mx-drill-bar:hover { filter: brightness(1.15); }
+.mx-drill-row { cursor: pointer; border-radius: 6px; }
+.mx-drill-row:hover { background: var(--hover-bg, rgba(127,127,127,.08)); }
+@media (max-width: 480px) { .mx-rings > .mx-drill-link { flex: 1 1 0; min-width: 0; } }

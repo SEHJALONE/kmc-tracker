@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   tabsFor, nextWorkOrderId, plannedMinutes, periodFor, shiftPeriod, computeKpis, kpiStatus, weeklySummary,
-  trend, downtimeByWorkshop, spareTotal, progressOf, machineKey, readMachineCsv, compareUpload, DEFAULT_SETTINGS,
+  trend, downtimeByWorkshop, spareTotal, progressOf, machineKey, readMachineCsv, compareUpload, DEFAULT_SETTINGS, isOutOfHours, jobsBehind,
 } from '../data/maintenance';
 
 // Kampala is UTC+3: 08:00 local is 05:00Z.
@@ -105,6 +105,18 @@ describe('KPIs', () => {
     expect(Math.round(s.pendingRate)).toBe(33);
   });
 
+  it('lists the jobs behind each dashboard figure', () => {
+    const all = [...jobs, job({ id: 'open', status: 'ordered', completedAt: null, startedAt: null })];
+    const scope = { jobs: all, period, settings: DEFAULT_SETTINGS, now };
+    const s = weeklySummary({ jobs: all, period });
+    expect(jobsBehind('reported', scope)).toHaveLength(s.reported);
+    expect(jobsBehind('resolved', scope)).toHaveLength(s.resolved);
+    expect(jobsBehind('pending', scope).map(j => j.id)).toEqual(['open']);
+    expect(jobsBehind('downtime', scope, { shop: 'Machine Shop' }).every(j => j.workshop === 'Machine Shop')).toBe(true);
+    const week = trend({ jobs: all, period })[0];
+    expect(jobsBehind('reported', scope, { bucket: { start: period.start, end: period.start + 7 * 86400000 } })).toHaveLength(week.reported);
+  });
+
   it('draws the trend and the downtime by workshop', () => {
     const t = trend({ jobs, period });
     expect(t[0]).toMatchObject({ label: '1-7', reported: 2, resolved: 2 });
@@ -146,5 +158,22 @@ describe('machine list', () => {
   it('will not take a name that another machine without a serial uses', () => {
     const rows = readMachineCsv('Workshop,Equipment Name\r\nPaint Shop,Press\r\n');
     expect(compareUpload([...existing, { id: 'x', workshop: 'Paint Shop', name: 'Press', serial: '' }], rows).invalid[0].why).toMatch(/2 machines are called/);
+  });
+});
+
+describe('isOutOfHours (Kampala time)', () => {
+  const at = iso => Date.parse(iso);   // UTC; Kampala is UTC+3
+  it('is in hours on a weekday inside the shift', () => {
+    expect(isOutOfHours(at('2026-12-09T07:00:00Z'))).toBe(false);   // Wed 10:00
+  });
+  it('is out of hours before the shift, after it and at the weekend', () => {
+    expect(isOutOfHours(at('2026-12-09T04:30:00Z'))).toBe(true);    // Wed 07:30
+    expect(isOutOfHours(at('2026-12-09T13:00:00Z'))).toBe(true);    // Wed 16:00
+    expect(isOutOfHours(at('2026-12-12T07:00:00Z'))).toBe(true);    // Sat 10:00
+  });
+  it('follows a night shift past midnight', () => {
+    const night = { startHour: 22, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5] };
+    expect(isOutOfHours(at('2026-12-09T23:00:00Z'), night)).toBe(false);  // Thu 02:00, Wed shift
+    expect(isOutOfHours(at('2026-12-10T06:00:00Z'), night)).toBe(true);   // Thu 09:00
   });
 });

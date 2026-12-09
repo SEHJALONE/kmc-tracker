@@ -106,6 +106,7 @@ export function css(t, pageW = PAGE_W_PX) {
   td.code{white-space:nowrap}
   td.idx{color:${t.muted};width:22px}
   tr.band td{background:${t.accentWash};color:${t.accentInk};font-weight:800;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase}
+  .lineband{padding:5px 8px;border-radius:6px;margin-bottom:6px;background:${t.accentWash};color:${t.accentInk};font-weight:800;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase}
   tr.late td{background:${t.critWash}}
   .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:10px;font-weight:700;white-space:nowrap;border:1px solid transparent}
   .p-ok{background:${t.okWash};color:${t.okInk};border-color:${t.okLine}}

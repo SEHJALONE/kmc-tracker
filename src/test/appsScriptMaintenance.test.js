@@ -31,7 +31,19 @@ describe('maintenance on the server', () => {
       { username: 'mary', role: 'user', fullName: 'Mary Maint', email: 'mary@kmc.example', roles: ['maintsup'] },
     ]) await env.call({ action: 'createDynamicUser', ...ADMIN, payload: JSON.stringify({ password: PW, ...u }) });
     [op, other, sue, boss, tech, chief] = await Promise.all(['op', 'other', 'sue', 'boss', 'tom', 'mary'].map(login));
+    // Working hours round the clock, so these tests do not depend on when they run.
+    await env.call({ action: 'maintSettings', session: chief, settings: JSON.stringify({ startHour: 0, hoursPerDay: 24, workDays: [0, 1, 2, 3, 4, 5, 6] }) });
     env.mail.length = 0;
+  });
+
+  it('sends a request made out of working hours straight to maintenance, approved afterwards', async () => {
+    await env.call({ action: 'maintSettings', session: chief, settings: JSON.stringify({ workDays: [] }) });
+    const { job } = await create(op);
+    expect(job).toMatchObject({ status: 'received', outOfHours: true, approvedAt: 0 });
+    const to = env.mail.flatMap(m => [].concat(m.to, m.bcc)).join(' ');
+    expect(to).toContain('mary@kmc.example');
+    expect(to).toContain('sue@kmc.example');
+    expect((await act(sue, job.id, 'approve')).job.approvedAt).toBeGreaterThan(0);
   });
 
   it('refuses anyone who is not signed in', async () => {
@@ -92,6 +104,21 @@ describe('maintenance on the server', () => {
     expect((await act(chief, job.id, 'cancel', { comment: 'x' })).message).toBe('That is not possible at this stage.');
   });
 
+  it('lets an engineer reassign a work order while it is being repaired', async () => {
+    await env.call({ action: 'createDynamicUser', ...ADMIN, payload: JSON.stringify({ password: PW, username: 'ann', role: 'user', fullName: 'Ann Tech', roles: ['mainttech'] }) });
+    const { job } = await create(sue);
+    await order(job.id);
+    await act(tech, job.id, 'start');
+    const moved = (await order(job.id, { technician: 'ann' })).job;
+    expect(moved).toMatchObject({ status: 'repairing', technician: 'ann', woId: job.woId || moved.woId });
+    const ann = await login('ann');
+    expect((await list(ann)).jobs.map(j => j.id)).toEqual([job.id]);
+  });
+
+  it('sends each person their current role with the list', async () => {
+    expect((await list(chief)).me).toMatchObject({ role: 'user', roles: ['maintsup'] });
+  });
+
   it('shows technicians their own jobs and the maintenance supervisor everything', async () => {
     const { job } = await create(sue);
     await create(boss);
@@ -139,13 +166,18 @@ describe('maintenance on the server', () => {
     const save = session => env.call({ action: 'maintSettings', session, settings: JSON.stringify({ budgetMonthly: 500000, targets: { mttr: 4 } }) });
     expect((await save(tech)).message).toBe('not-allowed');
     await save(chief);
-    expect((await list(chief)).settings).toMatchObject({ budgetMonthly: 500000, targets: { mttr: 4 }, hoursPerDay: 8 });
+    expect((await list(chief)).settings).toMatchObject({ budgetMonthly: 500000, targets: { mttr: 4 }, hoursPerDay: 24 });   // the round-the-clock hours set in beforeEach are kept
   });
 
-  it('scores the HSE risk on the work order, the IMS way: worst severity times likelihood', async () => {
+  it('scores the HSE risk during execution, the IMS way: worst severity times likelihood', async () => {
     // The request itself carries no HSE assessment.
     expect((await create(op, { hse: { people: 5 }, likelihood: 4 })).job.risk).toBeUndefined();
-    const ordered = async hse => order((await create(sue)).job.id, hse);
+    const ordered = async hse => {
+      const { job } = await create(sue);
+      await order(job.id);
+      await act(tech, job.id, 'start');
+      return act(tech, job.id, 'complete', { workDone: 'Fixed', ...hse });
+    };
     expect((await ordered({ hse: { people: 3 } })).message).toBe('Choose how likely it is (IMS likelihood 1 to 4).');
     const high = (await ordered({ hse: { people: 3, assets: 4, bogus: 5 }, likelihood: 3 })).job;
     expect(high.hse).toEqual({ people: 3, assets: 4 });
@@ -195,10 +227,15 @@ describe('maintenance on the server', () => {
     await order(job.id);
     expect((await upload(tech, job.id, 'permit', 'ptw.pdf')).job.files).toHaveLength(3);
     expect((await upload(tech, job.id, 'lototo', 'lock.png')).job.files).toHaveLength(4);
+    // The photo of the finished work comes from the person doing the work.
+    expect((await upload(op, job.id, 'finished', 'done.jpg')).message).toBe('not-allowed');
+    const fin = (await upload(tech, job.id, 'finished', 'done.jpg')).job;
+    expect(fin.files.at(-1)).toMatchObject({ kind: 'finished', name: 'done.jpg' });
+    expect(fin.history.at(-1).what).toBe('Added photo of the finished work done.jpg');
     const got = await env.call({ action: 'maintFile', session: tech, id: job.id, file: photo.id });
     expect(Buffer.from(got.data, 'base64').toString()).toBe('picture');
     expect((await env.call({ action: 'maintFile', session: other, id: job.id, file: photo.id })).message).toBe('not-allowed');
     expect((await act(tech, job.id, 'removeFile', { file: photo.id })).message).toBe('not-allowed');
-    expect((await act(op, job.id, 'removeFile', { file: photo.id })).job.files).toHaveLength(3);
+    expect((await act(op, job.id, 'removeFile', { file: photo.id })).job.files).toHaveLength(4);
   });
 });

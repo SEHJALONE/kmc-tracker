@@ -21,8 +21,12 @@ const TABS = {
 
 export default function MaintenancePage({ role, roles = [], username = '', onBack, theme, onToggleTheme }) {
   const store = useMaintenance();
-  const allowed = tabsFor(role, roles);
-  const supervisor = isMaintSupervisor(role, roles);
+  // The server sends the person's current role with the list, so a Maintenance
+  // Engineer ticked after signing in gets every tab without signing in again.
+  const liveRole = store.me?.role || role;
+  const liveRoles = store.me?.role ? (store.me.roles || []) : roles;
+  const allowed = tabsFor(liveRole, liveRoles);
+  const supervisor = isMaintSupervisor(liveRole, liveRoles);
   const [tab, setTab] = useState('request');
   const [prefill, setPrefill] = useState(null);
   const [error, setError] = useState('');

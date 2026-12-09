@@ -1,0 +1,29 @@
+/* Staff List and My Performance pages */
+.staff-page { display: flex; flex-direction: column; gap: 14px; }
+.staff-section { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.staff-section h2 { font-size: 16px; margin: 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; color: var(--text-heading); }
+.staff-help { margin: 0; font-size: 13px; color: var(--text-muted); max-width: 900px; }
+.staff-msg { padding: 10px 14px; font-size: 13px; display: flex; align-items: center; gap: 10px; }
+.staff-msg.bad { color: var(--accent-text); font-weight: 600; }
+.staff-upload { font-size: 13px; color: var(--text-primary); display: flex; flex-direction: column; gap: 8px; }
+.staff-row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.staff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.staff-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.staff-table td { padding: 7px 8px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; color: var(--text-primary); }
+.staff-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.staff-table select.kmc-input { max-width: 260px; padding: 6px 8px; font-size: 12px; }
+.staff-sub { font-size: 11px; color: var(--text-muted); }
+.staff-aliases { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.staff-alias { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; padding: 2px 4px 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-surface-2); }
+.staff-alias button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 13px; padding: 0 4px; }
+.staff-alias-input { width: 130px; padding: 4px 8px !important; font-size: 12px !important; }
+.perf-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.perf-kpi { padding: 12px 14px; }
+.perf-kpi .kmc-label { display: block; margin-bottom: 6px; }
+.perf-kpi b { font-size: 24px; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.perf-kpi small { display: block; font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.perf-bar { height: 6px; border-radius: 3px; background: var(--border-subtle); overflow: hidden; min-width: 80px; }
+.perf-bar i { display: block; height: 100%; background: #16a34a; }
+.perf-bar i.late { background: #dc2626; }
+.staff-section > .kmc-btn { align-self: flex-start; }
+.staff-row-actions > select.kmc-input, .staff-row-actions > input.kmc-input { width: auto; max-width: 320px; }

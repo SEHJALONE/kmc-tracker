@@ -1,12 +1,19 @@
 import { useState } from 'react';
-import { KPI_ROWS, WORKSHOPS, machineLabel, periodFor, shiftPeriod } from '../../data/maintenance';
+import { KPI_ROWS, WORKSHOPS, jobsBehind, machineLabel, periodFor, shiftPeriod } from '../../data/maintenance';
 import { downloadReportExcel, downloadReportPdf, reportData } from '../../export/maintenanceReport';
 import { StatTile } from '../ui/Charts';
-import { Chips, Field, Select } from './parts';
+import { Chips, Empty, Field, JobCard, Select } from './parts';
 
 const REPORTED = '#2492b3', RESOLVED = '#d97706';
 const FLAG = { met: 'On target', missed: 'Off target', unset: 'Set a figure', none: 'No data' };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// A figure that opens its jobs: a button that looks like the figure.
+function DrillLink({ title, what, extra, children, onOpen }) {
+  return (
+    <button type="button" className="mx-drill-link" title={`Show the jobs: ${title}`} onClick={() => onOpen(title, what, extra)}>{children}</button>
+  );
+}
 
 function Ring({ value, label, colour }) {
   const pct = value == null ? 0 : Math.max(0, Math.min(100, value));
@@ -64,7 +71,14 @@ export default function DashboardTab({ store }) {
   const [machineId, setMachineId] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  // The figure whose jobs are listed below the dashboard: { title, what, bucket, shop }.
+  const [drill, setDrill] = useState(null);
   const options = { jobs: store.jobs, machines: store.machines, settings: store.settings, period, workshop, machineId };
+  const open = (title, what, extra = {}) => {
+    setDrill({ title, what, ...extra });
+    setTimeout(() => document.getElementById('mx-drill')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0);
+  };
+  const drilled = drill ? jobsBehind(drill.what, options, drill) : [];
   const d = reportData(options);
   const s = d.summary;
   const tallest = Math.max(1, ...d.trend.flatMap(b => [b.reported, b.resolved]));
@@ -80,12 +94,12 @@ export default function DashboardTab({ store }) {
   return (
     <div>
       <div className="kmc-panel mx-form">
-        <Chips label="Report period" value={period.type} onToggle={type => setPeriod(periodFor(type))}
+        <Chips label="Report period" value={period.type} onToggle={type => { setPeriod(periodFor(type)); setDrill(null); }}
           options={[{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Annual' }]} />
         <div className="mx-toolbar">
-          <button type="button" className="kmc-btn sm" aria-label="Earlier period" onClick={() => setPeriod(shiftPeriod(period, -1))}>‹</button>
+          <button type="button" className="kmc-btn sm" aria-label="Earlier period" onClick={() => { setPeriod(shiftPeriod(period, -1)); setDrill(null); }}>‹</button>
           <strong aria-live="polite">{period.label}</strong>
-          <button type="button" className="kmc-btn sm" aria-label="Later period" disabled={period.end > Date.now()} onClick={() => setPeriod(shiftPeriod(period, 1))}>›</button>
+          <button type="button" className="kmc-btn sm" aria-label="Later period" disabled={period.end > Date.now()} onClick={() => { setPeriod(shiftPeriod(period, 1)); setDrill(null); }}>›</button>
         </div>
         <div className="mx-grid">
           <Field label="Workshop"><Select value={workshop} placeholder="All workshops" options={WORKSHOPS} onChange={w => { setWorkshop(w); setMachineId(''); }} /></Field>
@@ -101,16 +115,16 @@ export default function DashboardTab({ store }) {
       <div className="mx-two" key={`${period.label}${workshop}${machineId}`}>
         <section className="kmc-panel mx-panel">
           <div className="mx-rings">
-            <Ring label="Availability" value={store.machines.length ? d.kpis.availability : null} colour="#20c464" />
-            <Ring label="Completion rate" value={s.completionRate} colour={REPORTED} />
-            <Ring label="PM compliance" value={d.kpis.pm} colour="#ff9a0a" />
+            <DrillLink onOpen={open} title="Machines stopped (downtime)" what="downtime"><Ring label="Availability" value={store.machines.length ? d.kpis.availability : null} colour="#20c464" /></DrillLink>
+            <DrillLink onOpen={open} title="Resolved requests" what="resolved"><Ring label="Completion rate" value={s.completionRate} colour={REPORTED} /></DrillLink>
+            <DrillLink onOpen={open} title="Preventive maintenance" what="preventive"><Ring label="PM compliance" value={d.kpis.pm} colour="#ff9a0a" /></DrillLink>
           </div>
         </section>
         <div className="mx-stats" style={{ margin: 0 }}>
-          <StatTile label="Issues reported" value={s.reported} tone="teal" sub={`${s.resolved} resolved`} />
-          <StatTile label="Pending" value={s.pending} tone="amber" sub={s.pendingRate == null ? 'nothing reported' : `${Math.round(s.pendingRate)}% pending rate`} />
-          <StatTile label="Total repair time" value={`${s.repairHours} h`} tone="red" />
-          <StatTile label="Mean time to repair" value={s.mttr == null ? 'No data' : `${s.mttr} h`} tone="lime" />
+          <DrillLink onOpen={open} title="Issues reported" what="reported"><StatTile label="Issues reported" value={s.reported} tone="teal" sub={`${s.resolved} resolved`} /></DrillLink>
+          <DrillLink onOpen={open} title="Pending" what="pending"><StatTile label="Pending" value={s.pending} tone="amber" sub={s.pendingRate == null ? 'nothing reported' : `${Math.round(s.pendingRate)}% pending rate`} /></DrillLink>
+          <DrillLink onOpen={open} title="Repairs completed (repair time)" what="repairs"><StatTile label="Total repair time" value={`${s.repairHours} h`} tone="red" /></DrillLink>
+          <DrillLink onOpen={open} title="Repairs completed (time to repair)" what="repairs"><StatTile label="Mean time to repair" value={s.mttr == null ? 'No data' : `${s.mttr} h`} tone="lime" /></DrillLink>
         </div>
       </div>
 
@@ -122,8 +136,12 @@ export default function DashboardTab({ store }) {
           <div className="mx-bars" key={period.label}>
             {d.trend.map(b => (
               <div key={b.label} title={`${b.label}: ${b.reported} reported, ${b.resolved} resolved`}>
-                <i style={{ height: `${(b.reported / tallest) * 100}%`, background: REPORTED }} />
-                <i style={{ height: `${(b.resolved / tallest) * 100}%`, background: RESOLVED }} />
+                <i role="button" tabIndex={0} aria-label={`Show the jobs reported in ${b.label}`} className="mx-drill-bar"
+                  style={{ height: `${(b.reported / tallest) * 100}%`, background: REPORTED }}
+                  onClick={() => open(`Reported, ${b.label}`, 'reported', { bucket: b })} onKeyDown={e => e.key === 'Enter' && open(`Reported, ${b.label}`, 'reported', { bucket: b })} />
+                <i role="button" tabIndex={0} aria-label={`Show the jobs resolved in ${b.label}`} className="mx-drill-bar"
+                  style={{ height: `${(b.resolved / tallest) * 100}%`, background: RESOLVED }}
+                  onClick={() => open(`Resolved, ${b.label}`, 'resolved', { bucket: b })} onKeyDown={e => e.key === 'Enter' && open(`Resolved, ${b.label}`, 'resolved', { bucket: b })} />
               </div>
             ))}
           </div>
@@ -133,7 +151,8 @@ export default function DashboardTab({ store }) {
           <h3>Downtime by workshop</h3>
           {!d.downtime.length && <p className="kmc-hint">No downtime recorded.</p>}
           {d.downtime.map(x => (
-            <div key={x.workshop} className="mx-hbar">
+            <div key={x.workshop} className="mx-hbar mx-drill-row" role="button" tabIndex={0} aria-label={`Show the downtime jobs in ${x.workshop}`}
+              onClick={() => open(`Downtime, ${x.workshop}`, 'downtime', { shop: x.workshop })} onKeyDown={e => e.key === 'Enter' && open(`Downtime, ${x.workshop}`, 'downtime', { shop: x.workshop })}>
               <span>{x.workshop}</span>
               <div className="kmc-track"><div className="kmc-fill" style={{ width: `${(x.hours / widest) * 100}%` }} /></div>
               <span className="mx-amount">{x.hours} h</span>
@@ -156,6 +175,17 @@ export default function DashboardTab({ store }) {
         </div>
         <p className="kmc-hint">Planned time: {store.settings.hoursPerDay} h a day, {(store.settings.workDays || []).map(x => DAYS[x]).join(', ')}, for {machineId ? 'one machine' : `${machines.length} machines`}.</p>
       </section>
+
+      {drill && (
+        <section id="mx-drill" className="kmc-panel mx-panel" aria-label={drill.title}>
+          <div className="mx-toolbar">
+            <h3 style={{ margin: 0 }}>{drill.title}: {drilled.length} job{drilled.length === 1 ? '' : 's'}</h3>
+            <button type="button" className="kmc-btn sm ghost" onClick={() => setDrill(null)}>Close</button>
+          </div>
+          {!drilled.length && <Empty>No jobs behind this figure.</Empty>}
+          <div className="mx-list">{drilled.slice(0, 100).map((job, i) => <JobCard key={job.id} job={job} index={i} store={store} />)}</div>
+        </section>
+      )}
 
       {!store.loading && !store.error && <Settings store={store} />}
     </div>

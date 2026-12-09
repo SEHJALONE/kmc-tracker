@@ -83,16 +83,10 @@ describe('maintenance screens', () => {
     expect(await screen.findByText('Task 1: say what this person is to do.')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove task' })[1]);
     fireEvent.change(screen.getByLabelText('Technician'), { target: { value: 'tom' } });
-    // The HSE assessment is made on the work order.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Harm to people' }));
-    fireEvent.change(screen.getByLabelText('Harm to people severity'), { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Issue work order' }));
-    expect(await screen.findByText('Choose how likely it is (IMS likelihood).')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Likelihood'), { target: { value: '4' } });
-    expect(screen.getByText('High risk 12')).toBeInTheDocument();
+    // The HSE assessment is made during execution, not on the work order.
+    expect(screen.queryByRole('checkbox', { name: 'Harm to people' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Issue work order' }));
     await reaches('ordered');
-    expect((await job()).risk).toEqual({ score: 12, level: 'High' });
 
     await open('tom', ['mainttech']);
     await screen.findByRole('tab', { name: /Execut/i });
@@ -102,8 +96,16 @@ describe('maintenance screens', () => {
     fireEvent.change(await screen.findByLabelText('Description of work completed'), { target: { value: 'Replaced the seal' } });
     fireEvent.change(screen.getByLabelText('Description 1'), { target: { value: 'Seal' } });
     fireEvent.change(screen.getByLabelText('Price 1'), { target: { value: '15000' } });
+    expect(screen.getByText(/Add a photo of the finished work/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Harm to people' }));
+    fireEvent.change(screen.getByLabelText('Harm to people severity'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Finish repair' }));
+    expect(await screen.findByText('Choose how likely it is (IMS likelihood).')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Likelihood'), { target: { value: '4' } });
+    expect(screen.getByText('High risk 12')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Finish repair' }));
     await reaches('completed');
+    expect((await job()).risk).toEqual({ score: 12, level: 'High' });
 
     await open('mary', ['maintsup']);
     await screen.findByRole('tab', { name: /Dashboard/i });

@@ -249,7 +249,7 @@ export function JobCard({ job, children, open: startOpen = false, index = 0, sto
       <button type="button" className="mx-card-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="mx-card-title">
           <strong>{job.machineName}</strong>
-          <small>{[job.woId && `WO ${job.woId}`, job.parentWoId && `task of ${job.parentWoId}`, (job.files || []).length && `${job.files.length} file${job.files.length > 1 ? 's' : ''}`, jobSerial(job) && `SN ${jobSerial(job)}`, job.workshop, when(job.requestedAt)].filter(Boolean).join(' · ')}</small>
+          <small>{[job.woId && `WO ${job.woId}`, job.parentWoId && `task of ${job.parentWoId}`, (job.files || []).length && `${job.files.length} file${job.files.length > 1 ? 's' : ''}`, jobSerial(job) && `SN ${jobSerial(job)}`, job.workshop, when(job.requestedAt), job.outOfHours && 'Out of hours'].filter(Boolean).join(' · ')}</small>
         </span>
         <span className="mx-card-tags">
           <RiskBadge risk={job.risk} />

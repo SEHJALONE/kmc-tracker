@@ -6,7 +6,7 @@ import { CATALOG_WRITE_URL } from '../data/catalogConfig';
 import { setSession } from '../data/session';
 import { cacheProfile } from '../data/profile';
 
-export default function Login({ onLogin, theme = 'dark', toggleTheme, appName = 'Bus Production Tracker', appSubtitle = 'Sign in to continue' }) {
+export default function Login({ onLogin, theme = 'dark', toggleTheme, appName = 'Production Tracker', appSubtitle = 'Sign in to continue' }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);

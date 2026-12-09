@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ISSUE_TYPES, URGENCIES, WORK_TYPES } from '../../data/maintenance';
-import { Ask, Attachments, Chips, Empty, Field, HsePicker, JobCard, JobDetails, Select } from './parts';
+import { Ask, Attachments, Chips, Empty, Field, JobCard, JobDetails, Select } from './parts';
 
 const RANK = Object.fromEntries(URGENCIES.map((u, i) => [u.id, i]));
 const DAYS_ALLOWED = { critical: 0, high: 1, medium: 7, low: 14 };
@@ -22,7 +22,6 @@ function WorkOrderForm({ job, store, onDone, adding = false }) {
   const [f, setF] = useState(() => ({
     typeOfIssue: job.typeOfIssue || guessIssue(job), workType: job.workType || guessType(job),
     priority: job.priority || job.urgency, instructions: job.instructions || '', machineStopped: !!job.machineStopped,
-    hse: job.hse || {}, likelihood: job.likelihood || 0,
   }));
   const [tasks, setTasks] = useState(() => [{ technician: adding ? '' : job.technician || '', task: adding ? '' : job.task || '', dateNeeded: needed }]);
   const [busy, setBusy] = useState(false);
@@ -40,7 +39,6 @@ function WorkOrderForm({ job, store, onDone, adding = false }) {
     if (blank > -1) { setError(tasks.length > 1 ? `Task ${blank + 1}: choose who will do it.` : 'Choose who will do the work.'); return; }
     const vague = tasks.length > 1 ? tasks.findIndex(t => !t.task.trim()) : -1;
     if (vague > -1) { setError(`Task ${vague + 1}: say what this person is to do.`); return; }
-    if (Object.keys(f.hse).length && !f.likelihood) { setError('Choose how likely it is (IMS likelihood).'); return; }
     setBusy(true);
     const r = await store.act(job.id, adding ? 'addTasks' : 'order', { ...f, tasks });
     setBusy(false);
@@ -81,7 +79,6 @@ function WorkOrderForm({ job, store, onDone, adding = false }) {
       <div className="kmc-label">Type of work</div>
       <Chips label="Type of work" options={WORK_TYPES.map(t => ({ value: t.id, label: t.label }))} value={f.workType} onToggle={workType => set({ workType })} />
       {!adding && <label className="mx-check"><input type="checkbox" checked={f.machineStopped} onChange={e => set({ machineStopped: e.target.checked })} /> The machine is stopped (counts as downtime)</label>}
-      <HsePicker hse={f.hse} likelihood={f.likelihood} onChange={set} />
       <textarea className="kmc-input" aria-label="Instructions" rows={2} placeholder="Instructions for the technician (optional)" value={f.instructions} onChange={e => set({ instructions: e.target.value })} />
       {!store.technicians.length && <div className="mx-error">No one is marked as maintenance technician yet. Tick the role in User Management.</div>}
       {error && <div className="mx-error" role="alert">{error}</div>}
@@ -105,11 +102,12 @@ export default function OrdersTab({ store, onDownload }) {
     done: store.jobs.filter(j => ['closed', 'cancelled', 'returned'].includes(j.status)).sort((a, b) => b.requestedAt - a.requestedAt),
   };
   const names = { queue: 'New requests', open: 'Open work orders', signoff: 'To sign off', done: 'History' };
-  const shown = lists[filter].slice(0, 80);
+  const [more, setMore] = useState(false);
+  const shown = more ? lists[filter] : lists[filter].slice(0, 80);
 
   return (
     <div>
-      <Chips label="Work order lists" value={filter} onToggle={id => { setFilter(id); setForming(null); }}
+      <Chips label="Work order lists" value={filter} onToggle={id => { setFilter(id); setForming(null); setMore(false); }}
         options={Object.keys(lists).map(id => ({ value: id, label: `${names[id]} (${lists[id].length})` }))} />
       {!shown.length && <Empty>{store.loading ? 'Loading…' : `Nothing under ${names[filter].toLowerCase()}.`}</Empty>}
       <div className="mx-list">
@@ -120,7 +118,7 @@ export default function OrdersTab({ store, onDownload }) {
             attach={['closed', 'cancelled'].includes(job.status) ? [] : ['ordered', 'repairing', 'completed'].includes(job.status) ? ['photo', 'drawing', 'permit', 'lototo'] : ['photo', 'drawing']}>
             {job.status === 'received' && <button type="button" className="kmc-btn sm primary" onClick={() => form(job.id)}>Create work order</button>}
             {job.status === 'received' && <Ask label="Return" onDone={comment => store.act(job.id, 'return', { comment })} />}
-            {job.status === 'ordered' && <button type="button" className="kmc-btn sm" onClick={() => form(job.id)}>Change or reassign</button>}
+            {['ordered', 'repairing'].includes(job.status) && <button type="button" className="kmc-btn sm" onClick={() => form(job.id)}>Change or reassign</button>}
             {['ordered', 'repairing', 'completed'].includes(job.status) && !job.parentId && <button type="button" className="kmc-btn sm" onClick={() => form(job.id, true)}>Add tasks</button>}
             {job.status === 'completed' && <Ask label="Approve and close" tone="ok" needsText={false} canSign onDone={(_, pin) => store.act(job.id, 'close', {}, pin)} />}
             {job.status === 'completed' && <Ask label="Send back" onDone={comment => store.act(job.id, 'sendback', { comment })} />}
@@ -129,6 +127,9 @@ export default function OrdersTab({ store, onDownload }) {
           </JobCard>
         )))}
       </div>
+      {shown.length < lists[filter].length && (
+        <button type="button" className="kmc-btn sm" onClick={() => setMore(true)}>Show all {lists[filter].length}</button>
+      )}
     </div>
   );
 }

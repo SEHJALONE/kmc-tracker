@@ -1,5 +1,22 @@
 # Updating the live Apps Script (about 15 minutes)
 
+## 9 Dec 2026: staff list, after-hours maintenance requests, execution HSE
+
+1. Replace `Code.gs` with `Code-with-email.gs` and the `Maintenance` file with
+   `Maintenance.gs`. This version: out-of-hours requests go straight to
+   maintenance; the HSE (IMS) assessment is made during execution; a photo of
+   the finished work can be added in execution; engineers may reassign a work
+   order while it is being repaired; the list sends each person's current role,
+   so a Maintenance Engineer ticked after sign-in sees every tab at once.
+2. Add a new script file named `Staff` and paste `Staff.gs` into it.
+3. **Deploy > Manage deployments > edit > New version** (same web address).
+4. In the tracker open **Staff List** (home page, system admin) and upload the
+   staff list file kept outside the code (Production, Product Development, QIT,
+   with the known misspellings in its ALIASES column). Never add it to this
+   repository: it is public.
+5. Rename accounts listed under **Account names to align** (User Management), check the links, then **Check filed cards** and **Fix** to put the
+   spelling right on cards already filed (logged; **Undo the fixes** reverses it).
+
 ## 4 Dec 2026: maintenance and password reset codes
 
 1. Replace the whole of `Code.gs` with `Code-with-email.gs`, and the whole of the

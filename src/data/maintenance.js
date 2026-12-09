@@ -43,6 +43,7 @@ export const FILE_KINDS = {
   drawing: { label: 'Drawing', add: 'Add drawing', accept: '.dxf,.dwg,.pdf,.jpg,.jpeg,.png', test: /\.(dxf|dwg|pdf|jpe?g|png)$/i },
   permit: { label: 'Permit to work', add: 'Add permit to work', accept: '.pdf,.jpg,.jpeg,.png', test: /\.(pdf|jpe?g|png)$/i },
   lototo: { label: 'LOTOTO', add: 'Add LOTOTO record', accept: '.pdf,.jpg,.jpeg,.png', test: /\.(pdf|jpe?g|png)$/i },
+  finished: { label: 'Finished work', add: 'Add photo of finished work', accept: '.jpg,.jpeg,.png,.webp', test: /\.(jpe?g|png|webp)$/i },
 };
 export const FILE_MAX_BYTES = 15 * 1024 * 1024;
 
@@ -102,6 +103,18 @@ export function plannedMinutes(from, to, settings = DEFAULT_SETTINGS) {
     total += Math.max(0, Math.min(to, open + hoursPerDay * 3600000) - Math.max(from, open));
   }
   return total / 60000;
+}
+
+// Outside working hours (Kampala time)? Same rule as maintOutOfHours_ in
+// Maintenance.gs, which decides; this copy only explains it on the form.
+export function isOutOfHours(now = Date.now(), settings = DEFAULT_SETTINGS) {
+  const { hoursPerDay, startHour, workDays } = { ...DEFAULT_SETTINGS, ...settings };
+  const at = ms => { const d = local(ms); return { day: d.getUTCDay(), hour: d.getUTCHours() + d.getUTCMinutes() / 60 }; };
+  const start = Number(startHour) || 0, end = start + (Number(hoursPerDay) || 0);
+  const t = at(now);
+  if (workDays.includes(t.day) && t.hour >= start && t.hour < end) return false;
+  if (end > 24 && t.hour < end - 24 && workDays.includes(at(now - DAY).day)) return false;
+  return true;
 }
 
 // ---- periods: quarters and years run July to June -------------------------
@@ -253,6 +266,24 @@ export function trend({ jobs, period, workshop = '', machineId = '' }) {
     reported: list.filter(j => isRequest(j) && within(j.requestedAt, b)).length,
     resolved: list.filter(j => within(j.completedAt, b)).length,
   }));
+}
+
+// The jobs behind one dashboard figure, so each figure opens its own list.
+// what: reported | resolved | pending | repairs | downtime | preventive;
+// bucket narrows to one bar of the trend, shop to one workshop's downtime.
+export function jobsBehind(what, { jobs, period, workshop = '', machineId = '', settings = DEFAULT_SETTINGS, now = Date.now() }, { bucket = null, shop = '' } = {}) {
+  const list = scoped(jobs, { workshop, machineId });
+  const span = bucket || period;
+  const reported = list.filter(j => isRequest(j) && within(j.requestedAt, span));
+  const pick = {
+    reported: () => reported,
+    resolved: () => (bucket ? list.filter(j => within(j.completedAt, span)) : reported.filter(isResolved)),
+    pending: () => reported.filter(j => !isResolved(j)),
+    repairs: () => list.filter(j => within(j.completedAt, span) && j.startedAt),
+    downtime: () => list.filter(j => (!shop || j.workshop === shop) && downtimeHours(j, span, settings, now) > 0),
+    preventive: () => list.filter(j => j.workType === 'preventive' && (within(j.requestedAt, span) || within(j.completedAt, span))),
+  }[what];
+  return (pick ? pick() : []).slice().sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0));
 }
 
 export function downtimeByWorkshop({ jobs, period, settings = DEFAULT_SETTINGS, now = Date.now() }) {

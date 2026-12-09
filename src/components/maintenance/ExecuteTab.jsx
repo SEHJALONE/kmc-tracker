@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { periodFor, spareTotal } from '../../data/maintenance';
 import { StatTile } from '../ui/Charts';
 import StartButton from './StartButton';
-import { Chips, Empty, Field, JobCard, lasted } from './parts';
+import { Chips, Empty, Field, HsePicker, JobCard, lasted } from './parts';
 
-const SAFETY_FILES = ['permit', 'lototo'];
+// What the person doing the work may attach: the photo of the finished work,
+// the permit to work and the LOTOTO record.
+const SAFETY_FILES = ['finished', 'permit', 'lototo'];
 
 function Clock({ since }) {
   const [now, setNow] = useState(Date.now());
@@ -20,7 +22,7 @@ const loadDraft = job => {
   try { const d = JSON.parse(localStorage.getItem(draftKey(job.id)) || 'null'); if (d) return d; } catch { /* start fresh */ }
   return {
     workDone: job.workDone || '', incomplete: job.incomplete || '', tools: job.tools || '', remarks: job.remarks || '',
-    safetyIncident: !!job.safetyIncident, spares: job.spares?.length ? job.spares.map(s => ({ ...s })) : [{ ...ROW }],
+    safetyIncident: !!job.safetyIncident, hse: job.hse || {}, likelihood: job.likelihood || 0, spares: job.spares?.length ? job.spares.map(s => ({ ...s })) : [{ ...ROW }],
   };
 };
 
@@ -35,6 +37,7 @@ function CompletionForm({ job, store, onDone }) {
 
   const finish = async () => {
     if (!f.workDone.trim()) { setError('Describe the work done.'); return; }
+    if (Object.keys(f.hse || {}).length && !f.likelihood) { setError('Choose how likely it is (IMS likelihood).'); return; }
     setBusy(true);
     const r = await store.act(job.id, 'complete', { ...f, spares: f.spares.filter(s => s.description.trim()) });
     setBusy(false);
@@ -71,6 +74,10 @@ function CompletionForm({ job, store, onDone }) {
         <Field label="Explanation of incomplete work"><input className="kmc-input" value={f.incomplete} onChange={e => set({ incomplete: e.target.value })} /></Field>
         <Field label="Remarks" wide><input className="kmc-input" value={f.remarks} onChange={e => set({ remarks: e.target.value })} /></Field>
       </div>
+      <HsePicker hse={f.hse || {}} likelihood={f.likelihood || 0} onChange={set} />
+      {!(job.files || []).some(x => x.kind === 'finished') && (
+        <p className="mx-hint">Add a photo of the finished work above (Add photo of finished work) before you finish.</p>
+      )}
       <label className="mx-check"><input type="checkbox" checked={f.safetyIncident} onChange={e => set({ safetyIncident: e.target.checked })} /> A safety incident happened on this job</label>
       {error && <div className="mx-error" role="alert">{error}</div>}
       <div className="mx-go-wrap"><StartButton running onClick={finish} disabled={busy} /></div>
@@ -79,7 +86,9 @@ function CompletionForm({ job, store, onDone }) {
 }
 
 export default function ExecuteTab({ store, username, supervisor }) {
-  const [everyone, setEveryone] = useState(false);
+  // Engineers see every issued work order first; technicians see their own.
+  const [everyone, setEveryone] = useState(!!supervisor);
+  useEffect(() => { if (supervisor) setEveryone(true); }, [supervisor]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const me = String(username).toLowerCase();
@@ -115,7 +124,7 @@ export default function ExecuteTab({ store, username, supervisor }) {
         <section key={job.id} className="mx-running" aria-label={`Repairing ${job.machineName}`}>
           <JobCard job={job} open store={store} attach={SAFETY_FILES} />
           <div className="kmc-panel mx-form">
-            <p className="mx-hint">Attach the permit to work and the LOTOTO record above if this job needs them (optional).</p>
+            <p className="mx-hint">Attach a photo of the finished work, and the permit to work and LOTOTO record if this job needs them.</p>
             <Clock since={job.startedAt} />
             <CompletionForm job={job} store={store} onDone={() => setError('')} />
           </div>

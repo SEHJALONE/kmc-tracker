@@ -28,6 +28,7 @@ var MAINT_FILE_KINDS = {
   drawing: /\.(dxf|dwg|pdf|jpe?g|png)$/i,
   permit: /\.(pdf|jpe?g|png)$/i,
   lototo: /\.(pdf|jpe?g|png)$/i,
+  finished: /\.(jpe?g|png|webp)$/i,   // photo of the finished work, from execution
 };
 var MAINT_FILE_MAX_CHARS = 20 * 1024 * 1024;   // base64 of the gzipped file
 
@@ -177,6 +178,7 @@ function maintMail_(emails, subject, rows) {
 function maintRows_(job) {
   return [["Machine", job.machineName + (job.machineId ? " (" + job.machineId + ")" : "")], ["Workshop", job.workshop],
     ["Urgency", job.urgency], ["Requested by", job.name], ["Problem", job.problem || (job.chips || []).join(", ")]]
+    .concat(job.outOfHours ? [["Sent", "Out of working hours: went straight to maintenance, approve it on your return"]] : [])
     .concat(job.risk ? [["HSE risk (IMS)", job.risk.level + ", score " + job.risk.score]] : [])
     .concat(job.woId ? [["Work order", job.woId], ["Assigned to", job.technicianName]] : [])
     .concat(job.task ? [["Task", job.task]] : []);
@@ -210,12 +212,27 @@ function maintFill_(job, data) {
   return "";
 }
 
+// Is this moment outside the plant's working hours (maintenance settings,
+// Kampala time, UTC+3)? A shift may run past midnight.
+function maintOutOfHours_(now, settings) {
+  var s = Object.assign({}, MAINT_DEFAULTS, settings || {});
+  var at = function (ms) { var d = new Date(ms + 3 * 3600000); return { day: d.getUTCDay(), hour: d.getUTCHours() + d.getUTCMinutes() / 60 }; };
+  var start = Number(s.startHour) || 0, end = start + (Number(s.hoursPerDay) || 0), days = s.workDays || [];
+  var t = at(now);
+  if (days.indexOf(t.day) > -1 && t.hour >= start && t.hour < end) return false;
+  if (end > 24 && t.hour < end - 24 && days.indexOf(at(now - 86400000).day) > -1) return false;
+  return true;
+}
+
 // A new or resubmitted request: straight to maintenance, or to the supervisor first.
+// Critical requests, and anything sent out of working hours (no supervisor on
+// site), go straight to maintenance; the supervisor approves it afterwards.
 function maintSubmit_(user, job, now) {
   var auto = MAINT_SELF_APPROVING.indexOf(user.role) > -1 || maintHas_(user, "maintsup");   // the engineer runs maintenance
   job.approvedAt = auto ? now : 0;
   job.approvedBy = auto ? job.name : "";
-  job.status = auto || job.urgency === "critical" ? "received" : "sent";
+  job.outOfHours = maintOutOfHours_(now, maintSettingsRead_());
+  job.status = auto || job.urgency === "critical" || job.outOfHours ? "received" : "sent";
   job.receivedAt = job.status === "received" ? now : 0;
 }
 
@@ -230,7 +247,9 @@ function maintenanceApi_(p) {
     return response({
       status: "ok",
       me: { username: user.username, name: user.fullName || user.username, email: user.email || "", department: user.department || "",
-        designation: user.position || "", stations: user.assignedStations || [] },
+        designation: user.position || "", stations: user.assignedStations || [],
+        // Read fresh from the accounts sheet: a role given after sign-in counts at once.
+        role: user.role || "user", roles: user.roles || [] },
       jobs: entries.filter(function (e) { return maintSees_(user, e.job); }).map(function (e) { return maintView_(user, e); }),
       machines: maintMachines_(maintSheet_(MAINT_MACHINE_TAB, MAINT_MACHINE_HEADERS)),
       settings: maintSettingsRead_(),
@@ -321,7 +340,7 @@ function maintAddFile_(user, entry, p, now) {
   var stored = maintFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(p.data), "application/gzip", job.id + "-" + name + ".gz"));
   var record = { id: Utilities.getUuid(), driveId: stored.getId(), kind: kind, name: name, size: Number(p.size) || 0, by: user.fullName || user.username, at: now };
   job.files = (job.files || []).concat(record);
-  maintNote_(job, user, "Added " + ({ photo: "photo", drawing: "drawing", permit: "permit to work", lototo: "LOTOTO record" })[kind] + " " + name, "", now);
+  maintNote_(job, user, "Added " + ({ photo: "photo", drawing: "drawing", permit: "permit to work", lototo: "LOTOTO record", finished: "photo of the finished work" })[kind] + " " + name, "", now);
   return "";
 }
 
@@ -394,7 +413,8 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
   }
   if (act === "order" || act === "addTasks") {
     if (!chief) return no;
-    if (act === "order" ? !is("received", "ordered") : (job.parentId || !is("ordered", "repairing", "completed"))) return stage;
+    // An engineer may change or reassign a work order until the work is completed.
+    if (act === "order" ? !is("received", "ordered", "repairing") : (job.parentId || !is("ordered", "repairing", "completed"))) return stage;
     if (MAINT_WORK_TYPES.indexOf(data.workType) < 0) return { message: "Choose the type of work." };
     if (!maintText_(data.typeOfIssue)) return { message: "Choose the type of issue." };
     // One task per person: the first stays on this request, each other one is its own work order.
@@ -434,7 +454,8 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
       assign(job, picked[0]);
       issue(job);
       if (data.machineStopped !== undefined) job.machineStopped = !!data.machineStopped;
-      job.status = "ordered";
+      // Reassigned mid-repair: the work carries on with the new person.
+      if (job.status !== "repairing") job.status = "ordered";
     }
     // New work orders for the other people: only when first issued, or added later.
     var others = act === "order" ? (first ? picked.slice(1) : []) : picked;
@@ -477,6 +498,9 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
     job.tools = maintText_(data.tools, 800);
     job.remarks = maintText_(data.remarks, 1500);
     job.safetyIncident = !!data.safetyIncident;
+    // The HSE (IMS) assessment is made during execution, by whoever does the work.
+    var hseWrong = maintHse_(job, data);
+    if (hseWrong) return { message: hseWrong };
     job.spares = [].concat(data.spares || []).slice(0, 40).map(function (r) {
       return { description: maintText_(r.description, 160), qty: Math.max(0, Number(r.qty) || 0), price: Math.max(0, Number(r.price) || 0) };
     }).filter(function (r) { return r.description; });

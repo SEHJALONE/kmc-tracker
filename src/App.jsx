@@ -43,6 +43,8 @@ import TabBar, { TabStage } from './components/ui/TabBar';
 // Loaded only when opened, so the CAD and PDF libraries do not slow the tracker.
 const DrawingLibrary = lazy(() => import('./drawings/DrawingLibrary'));
 const MaintenancePage = lazy(() => import('./components/maintenance/MaintenancePage'));
+const StaffDirectory = lazy(() => import('./components/StaffDirectory'));
+const MyPerformance = lazy(() => import('./components/MyPerformance'));
 
 // ── Theme helpers ──────────────────────────────────────────────────────────────
 function getInitialTheme() {
@@ -325,6 +327,7 @@ export default function App() {
   const prodMgmt = isProdMgmt(role, roles);
   // Shop floor: everyone who supervises, and Production Management.
   const hasShopFloor = prodMgmt || ['supervisor', 'manager', 'director', 'systemadmin', 'useradmin'].includes(role);
+  const canManageStaff = role === 'systemadmin' || role === 'useradmin';
 
   // Belt-and-braces: bounce back home if tracker access is off, even if
   // `mode` somehow got set to 'tracker' some other way (e.g. stale state).
@@ -399,6 +402,8 @@ export default function App() {
       isProdMgmt={prodMgmt}
       onSelectDrawings={canManageDrawings(role, roles) ? () => setMode('drawings') : null}
       onSelectMaintenance={() => setMode('maintenance')}
+      onSelectPerformance={() => setMode('performance')}
+      onSelectStaffList={canManageStaff ? () => setMode('staff-list') : null}
       onSelectOtherProjects={hasOtherProjects ? () => setMode('other-projects') : null}
       onSelectMyJobs={hasMyJobs ? () => { setTcView('jobs'); setMode('travelcard'); } : null}
       role={role}
@@ -433,6 +438,18 @@ export default function App() {
   );
 
   // Everyone can ask for a repair; the other tabs depend on the maintenance roles.
+  if (mode === 'staff-list' && canManageStaff) return (
+    <Suspense fallback={<p style={{ padding: 24 }}>Loading staff list…</p>}>
+      <StaffDirectory onBack={() => setMode('home')} theme={theme} onToggleTheme={toggleTheme} />
+    </Suspense>
+  );
+
+  if (mode === 'performance') return (
+    <Suspense fallback={<p style={{ padding: 24 }}>Loading…</p>}>
+      <MyPerformance onBack={() => setMode('home')} theme={theme} onToggleTheme={toggleTheme} role={role} username={username} fullName={currentUserName || ''} />
+    </Suspense>
+  );
+
   if (mode === 'maintenance') return (
     <Suspense fallback={<p style={{ padding: 24 }}>Loading maintenance…</p>}>
       <MaintenancePage role={role} roles={roles} username={username} onBack={() => setMode('home')} theme={theme} onToggleTheme={toggleTheme} />
@@ -774,7 +791,7 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <img src={logo} alt="KMC" style={{ height: 34, width: 'auto', objectFit: 'contain' }} />
             <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0', color: 'var(--text-heading)', lineHeight: 1.25 }}>
-              Bus Production<br />Tracker
+              Production<br />Tracker
             </div>
           </div>
           <button
@@ -869,7 +886,7 @@ export default function App() {
 
               lineHeight: 1.25,
             }}>
-              Bus Production<br />Tracker
+              Production<br />Tracker
             </div>
           )}
         </div>
