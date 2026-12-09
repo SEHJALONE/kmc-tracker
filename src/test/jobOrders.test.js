@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   DEFAULT_MATERIALS, groupBySpec, parseCutListCsv, cutListToRows, inferMaterial, partLabel,
-  isMachineShopLead, isMachineShopLine, makeItem,
+  isMachineShopLead, isMachineShopLine, makeItem, machineList, joinMachines, jobProgress,
 } from '../data/jobOrders';
 import { toCsv } from '../utils/csv';
 import { machineShopMachines, machineOptionsFor } from '../utils/machines';
@@ -82,6 +82,22 @@ describe('machines for each specification', () => {
     expect(machineForSpec(job, 'C', defaults)).toBe('');
     const by = partsByMachine(job, defaults);
     expect(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.map(it => it.balloon)]))).toEqual({ 'B01-03': ['1', '2'], 'B01-04': ['3'] });
+  });
+  it('a specification may go through several machines, in order; its parts go to each', () => {
+    const items = [makeItem({ spec: 'A', balloon: '1' }), makeItem({ spec: 'B', balloon: '2' })];
+    const job = { id: 'J1', busModel: '10.5m EVS', items, specMachines: { A: 'B02-01|B02-03', B: 'B01-03' } };
+    expect(machineList(machineForSpec(job, 'A', {}))).toEqual(['B02-01', 'B02-03']);
+    expect(joinMachines(['B02-01', '', 'B02-03', 'B02-01'])).toBe('B02-01|B02-03');
+    const by = partsByMachine(job, {});
+    expect(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.map(it => it.balloon)]))).toEqual({ 'B02-01': ['1'], 'B02-03': ['1'], 'B01-03': ['2'] });
+    // Part 1 is done only once both of its machines have ticked it.
+    const run = (code, label, at) => ({ jobOrderId: 'J1', status: 'closed', stationCode: code, startedAt: at, activities: [{ name: label, doneAt: at }] });
+    const [p1, p2] = items.map(partLabel);
+    const first = [run('B02-01', p1, '2026-12-10T08:00:00Z'), run('B01-03', p2, '2026-12-10T08:30:00Z')];
+    expect(jobProgress(job, first)).toMatchObject({ total: 2, done: 1, state: 'started' });
+    const all = jobProgress(job, [...first, run('B02-03', p1, '2026-12-10T09:00:00Z')]);
+    expect(all).toMatchObject({ done: 2, state: 'machined' });
+    expect(all.doneAt[p1]).toBe('2026-12-10T09:00:00Z');
   });
   it('each part becomes a unique, readable activity', () => {
     const labels = SAMPLE.map(partLabel);

@@ -79,6 +79,13 @@ export function machinesForMaterial(material, materials) {
   return m ? m.machines : [];
 }
 
+// A specification may go through several machines in turn (cut, then bend).
+// They are kept as one text, "B02-01|B02-03", so the saved format stays the
+// same and the server needs no change. At most MAX_MACHINES (fits its 40 characters).
+export const MAX_MACHINES = 5;
+export const machineList = v => [...new Set(String(v || '').split('|').map(s => s.trim()).filter(Boolean))].slice(0, MAX_MACHINES);
+export const joinMachines = list => machineList((list || []).join('|')).join('|');
+
 // One part as a Start/End activity (unique within a machine run).
 export function partLabel(it) {
   const bits = [`#${it.balloon || '?'}`, it.code, it.name, `×${it.qty}`, it.spec, it.length ? `L=${it.length}mm` : '', it.mitre ? `mitre ${it.mitre}` : ''];
@@ -184,13 +191,36 @@ export function workLabels(job) {
   return (job.items || []).filter(it => it.cut).map(partLabel);
 }
 
+// Parts whose specification goes through more than one machine: label → machine codes.
+function multiMachineParts(job) {
+  const out = {};
+  if (isActivityJob(job)) return out;
+  for (const it of job.items || []) {
+    const list = machineList((job.specMachines || {})[it.spec]);
+    if (it.cut && list.length > 1) out[partLabel(it)] = list;
+  }
+  return out;
+}
+
 export function jobProgress(job, runs) {
   const mine = liveRuns(job, runs);
   const parts = workLabels(job);
   const labels = new Set(parts);
+  const multi = multiMachineParts(job);
   const doneAt = {};
+  const perMachine = {};   // label → machine → earliest tick, for multi-machine parts
   for (const r of mine) for (const a of r.activities || []) {
-    if (a.doneAt && labels.has(a.name) && (!doneAt[a.name] || a.doneAt < doneAt[a.name])) doneAt[a.name] = a.doneAt;
+    if (!a.doneAt || !labels.has(a.name)) continue;
+    if (multi[a.name]) {
+      const m = (perMachine[a.name] ||= {});
+      const code = String(r.stationCode || '').toUpperCase();
+      if (!m[code] || a.doneAt < m[code]) m[code] = a.doneAt;
+    } else if (!doneAt[a.name] || a.doneAt < doneAt[a.name]) doneAt[a.name] = a.doneAt;
+  }
+  // A part through several machines is done when the last of them has ticked it.
+  for (const [name, codes] of Object.entries(multi)) {
+    const ticks = codes.map(c => (perMachine[name] || {})[c.toUpperCase()]);
+    if (ticks.every(Boolean)) doneAt[name] = ticks.sort().pop();
   }
   const done = Object.keys(doneAt).length;
   const open = mine.filter(r => r.status === 'open');
