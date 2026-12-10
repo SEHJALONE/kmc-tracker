@@ -46,7 +46,10 @@ async function fetchStationTimes() {
 }
 
 // ── LocalStorage helpers ──────────────────────────────────────────────────────
-const SESSION_KEY = "kmc_travelcard_saved_session";
+// The half-filled card kept on this device: one per account, so two people
+// signed in on two tabs never pick up each other's card.
+const SESSION_KEY_BASE = "kmc_travelcard_saved_session";
+const sessionKey = () => `${SESSION_KEY_BASE}_${String(localStorage.getItem("kmc_username") || "").toLowerCase()}`;
 const LS = {
   get: (k, fallback = null) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -608,8 +611,8 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // their progress and pick up later (or on a fresh page load) instead of
   // losing everything to a refresh or interruption. Explicit save/restore/
   // clear, not auto-saved, so it never silently overwrites a fresh card.
-  const [savedSession, setSavedSession] = useState(() => LS.get(SESSION_KEY, null));
-  const [sessionBanner, setSessionBanner] = useState(() => !!LS.get(SESSION_KEY, null));
+  const [savedSession, setSavedSession] = useState(() => LS.get(sessionKey(), null));
+  const [sessionBanner, setSessionBanner] = useState(() => !!LS.get(sessionKey(), null));
 
   function buildSessionSnapshot() {
     return {
@@ -628,14 +631,14 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
   function saveSession() {
     const snap = buildSessionSnapshot();
-    LS.set(SESSION_KEY, snap);
+    LS.set(sessionKey(), snap);
     setSavedSession(snap);
     setSessionBanner(false);
     alert("Session saved. Come back to the Travel Card any time and click “Resume Saved Session” to continue.");
   }
 
   function restoreSession() {
-    const snap = savedSession || LS.get(SESSION_KEY, null);
+    const snap = savedSession || LS.get(sessionKey(), null);
     if (!snap) return;
     setPage(snap.page ?? 0);
     setCurProj(snap.curProj ?? ""); setBusModel(snap.busModel ?? ""); setVin(snap.vin ?? "");
@@ -662,7 +665,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   }
 
   function clearSession() {
-    localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(sessionKey());
     setSavedSession(null);
     setSessionBanner(false);
   }

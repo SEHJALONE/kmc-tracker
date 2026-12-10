@@ -1,3 +1,5 @@
+// First: each browser tab keeps its own sign-in (see tabStore.js).
+import './data/tabStore.js'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import SheetNotices from './components/SheetNotices.jsx'
