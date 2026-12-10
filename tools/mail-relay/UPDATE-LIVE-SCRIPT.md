@@ -1,5 +1,12 @@
 # Updating the live Apps Script (about 15 minutes)
 
+## 10 Dec 2026: VIN / ID on other-project job orders
+
+1. Replace `Code.gs` with `Code-with-email.gs` (keeps the optional VIN or
+   machine serial number on an other-project job order; until then it is
+   dropped when saved, everything else works).
+2. **Deploy > Manage deployments > edit > New version** (same web address).
+
 ## 9 Dec 2026: staff list, after-hours maintenance requests, execution HSE
 
 1. Replace `Code.gs` with `Code-with-email.gs` and the `Maintenance` file with

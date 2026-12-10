@@ -176,6 +176,7 @@ import { SIX, mergeConsumables, usedOtherRes, stationLabelForModel } from '../da
 import { resolveTcCatalog, modelKindOf } from '../utils/tcCatalog';
 import { lineMatchesStation } from '../utils/stationLine';
 import { PPE_ITEMS, prefillPpe, encodePpe, parsePpe } from '../utils/ppe';
+import { joinTools, splitTools } from '../utils/toolsUsed';
 import { wasteText } from '../data/jobOrders';
 import { buildDelay, delayFormState } from '../utils/delay';
 import { activityTimesFromTask, cleanActivityTimes } from '../utils/activityTimes';
@@ -498,6 +499,8 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // General-user optional pre-submit fields (kept separate from the
   // supervisor-only downtime/RCA flow above, which plain users never see).
   const [genComments, setGenComments] = useState("");
+  // Tools used (grinder, cordless drill, tape measure): saved as the first line of the comments.
+  const [tools, setTools] = useState("");
   const [delayTypes, setDelayTypes] = useState([]);       // selected 6M cause names, informal use
   const [delayMins, setDelayMins] = useState({});          // { reason: "25" } — minutes the user typed
   const [otherDelayName, setOtherDelayName] = useState(""); // "Other — specify" reason being typed
@@ -594,7 +597,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setOhs(!!s.ohsIssue);
     setOhsTxt(s.ohsIssue || "");
     setWaste(s.wasteGenerated || "");
-    setGenComments(s.generalComments || "");
+    { const t = splitTools(s.generalComments); setTools(t.tools); setGenComments(t.comments); }
     const dl = delayFormState(s.unexpectedDelay);
     setDelayTypes(dl.types);
     setDelayMins(dl.minutes);
@@ -619,7 +622,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
       hasDowntime, selMs, subCauses, causeTimes, customCauses, corrAction, orComments,
       rcaMethod, why1, why2, why3, why4, why5, fiveCategory, preventiveAction,
       reviewer, revOther, appStatus, revDate, revComments,
-      genComments, delayTypes, delayMins,
+      genComments, tools, delayTypes, delayMins,
     };
   }
 
@@ -653,7 +656,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setPreventiveAction(snap.preventiveAction ?? "");
     setReviewer(snap.reviewer ?? ""); setRevOther(snap.revOther ?? ""); setAppStatus(snap.appStatus ?? "");
     setRevDate(snap.revDate ?? new Date().toISOString().slice(0, 10)); setRevComments(snap.revComments ?? "");
-    setGenComments(snap.genComments ?? ""); setDelayTypes(snap.delayTypes ?? []);
+    setGenComments(snap.genComments ?? ""); setTools(snap.tools ?? ""); setDelayTypes(snap.delayTypes ?? []);
     setDelayMins(snap.delayMins ?? delayFormState({ types: snap.delayTypes, ranges: snap.delayRanges }).minutes);
     setSessionBanner(false);
   }
@@ -1014,7 +1017,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
       otherResources: usedOtherRes(otherRes),
       ohsIssue: ohs ? ohsTxt : null,
       wasteGenerated: waste,
-      generalComments: genComments.trim() || null,
+      generalComments: joinTools(tools, genComments) || null,
       unexpectedDelay: unexpectedDelayOut(),
       approvalStatus: "pending_review",
       ...(wasSentBack ? { reviewDate: "" } : {}),
@@ -1071,7 +1074,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
       ohsIssue: ohs ? ohsTxt : null,
       wasteGenerated: waste,
       downtime: null,
-      generalComments: genComments.trim() || null,
+      generalComments: joinTools(tools, genComments) || null,
       unexpectedDelay: unexpectedDelayOut(),
       submittedBy: currentUserName || null,
       reviewer: null,
@@ -1165,6 +1168,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
       otherResources: usedOtherRes(otherRes),
       ohsIssue: ohs ? ohsTxt : null,
       wasteGenerated: waste,
+      generalComments: joinTools(tools, genComments) || null,
       downtime: hasDowntime ? { selMs, subCauses, causeTimes, customCauses, correctiveAction: corrAction, comments: orComments, rcaMethod, why1, why2, why3, why4, why5, category: fiveCategory, preventiveAction, attachmentName, attachmentMime, attachmentB64 } : null,
       submittedBy: currentUserName || null,
       reviewer: revName, approvalStatus: appStatus, reviewDate: revDate, reviewComments: revComments,
@@ -1230,7 +1234,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   function another() {
     const km = busModel, kp = curProj, kv = vin;
     setActStatuses({}); setActTimes({}); setOtherActs([]); setOtherActName(""); setResQtys({}); setRemovedRes([]); setOtherRes([]);
-    setGenComments(""); setDelayTypes([]); setDelayMins({}); setOtherDelayName(""); setSelfEdit(null);
+    setGenComments(""); setTools(""); setDelayTypes([]); setDelayMins({}); setOtherDelayName(""); setSelfEdit(null);
     setClockIn(""); setClockOut(""); setWorkDays([]); setPpe({}); setPpeTouched(false); setOtherPpeName(""); setOhs(false); setOhsTxt(""); setWaste("");
     setHasDowntime(false); setActualTime(0); setGrossTime(0); setBreakTime(0); setSelMs([]); setSubCauses({}); setCauseTimes({}); setCustomCauses([]); setCustomCauseName("");
     setAttachmentFile(null); setAttachmentB64(null); setAttachmentName(''); setAttachmentMime('');
@@ -1620,6 +1624,10 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
           <div style={css.fld}>
             <label style={css.lbl_}>Waste generated</label>
             <input style={css.inp} value={waste} onChange={e => setWaste(e.target.value)} placeholder="e.g. Used sandpaper, solvent rags, metal offcuts…" />
+          </div>
+          <div style={css.fld}>
+            <label style={css.lbl_} htmlFor="tc-tools">Tools used</label>
+            <input id="tc-tools" style={css.inp} value={tools} onChange={e => setTools(e.target.value)} placeholder="e.g. Grinder, cordless drill, tape measure" />
           </div>
         </div>
 

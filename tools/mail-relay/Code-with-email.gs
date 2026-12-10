@@ -2982,7 +2982,9 @@ function saveJobOrder_(params) {
   let project = joClip_(d.project, 120);
   const busModel = kind === "bus" ? joClip_(d.busModel, 40) : "";
   const projectId = kind === "other" ? joClip_(d.projectId, 40).toUpperCase() : "";
-  const vins = kind === "bus" ? (Array.isArray(d.vins) ? d.vins : []).map(function (v) { return joClip_(v, 20).toUpperCase(); }).filter(Boolean).slice(0, 200) : [];
+  // Bus job orders: the VINs. Other projects: optionally one VIN or machine serial number.
+  const vins = (Array.isArray(d.vins) ? d.vins : []).map(function (v) { return joClip_(v, kind === "bus" ? 20 : 40).toUpperCase(); })
+    .filter(Boolean).slice(0, kind === "bus" ? 200 : 1);
   const items = (Array.isArray(d.items) ? d.items : []).slice(0, 400).map(joItem_);
   const activities = (Array.isArray(d.activities) ? d.activities : []).slice(0, 200).map(joActivity_).filter(function (a) { return a.name; });
   if (kind === "bus") {

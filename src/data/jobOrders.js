@@ -414,7 +414,7 @@ export const cutListKey = projectId => `OP:${String(projectId || '').toUpperCase
 export const specKey = job => job.busModel || cutListKey(job.projectId);
 
 export function jobHeading(job) {
-  if (isOtherJob(job)) return [job.projectId, job.project, job.title].filter(Boolean).join(' · ');
+  if (isOtherJob(job)) return [job.projectId, job.project, job.title, job.vins?.[0] && `ID ${job.vins[0]}`].filter(Boolean).join(' · ');
   return `${job.project} · ${job.busModel}`;
 }
 

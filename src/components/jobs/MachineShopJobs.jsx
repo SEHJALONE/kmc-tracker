@@ -214,7 +214,7 @@ export default function MachineShopJobs({ catalog, jobData, project, busModel, o
             <button className="kmc-btn" onClick={() => setStep('edit')}>Edit job order</button>
           )}
         </div>
-        {job.vins.length > 0 && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, fontFamily: 'inherit' }}>VINs: {job.vins.join(' · ')}</div>}
+        {job.vins.length > 0 && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, fontFamily: 'inherit' }}>{job.kind === 'other' ? 'VIN / ID' : 'VINs'}: {job.vins.join(' · ')}</div>}
         {job.notes && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{job.notes}</div>}
         <JobComments job={job} />
         {jobRuns.length > 0 && (

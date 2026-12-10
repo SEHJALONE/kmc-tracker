@@ -52,6 +52,16 @@ describe('Other projects, deleting and commenting on job orders', () => {
     expect(data.otherProjects[1].lines).toEqual(['Machine Shop']);
   });
 
+  it('keeps an optional VIN or machine serial number, and the part details, on an other-project job order', async () => {
+    await call('saveOtherProjects', sup, { projects: [{ id: 'PRJ-009', name: 'Sensor brackets' }] });
+    const parts = [{ name: 'Height sensor bracket', code: 'PRJ-009-P01', qty: 4, material: 'Mild steel', spec: '120x40x3 mm' }];
+    const r = await call('saveJobOrder', sup, { kind: 'other', line: 'Machine Shop', projectId: 'PRJ-009', title: 'Brackets', items: parts, vins: ['sn-778899-ab', 'second'] });
+    expect(r.status).toBe('ok');
+    const job = (await call('listJobData', op, {})).jobOrders.find(j => j.id === r.id);
+    expect(job.vins).toEqual(['SN-778899-AB']);
+    expect(job.items[0]).toMatchObject({ name: 'Height sensor bracket', code: 'PRJ-009-P01', qty: 4, material: 'Mild steel', spec: '120x40x3 mm' });
+  });
+
   it('line supervisors set up other-project job orders for their own line only', async () => {
     await call('saveOtherProjects', paint, { projects: [{ id: 'PRJ-001', name: 'Water tank' }] });
     const job = { kind: 'other', line: 'Paint Shop', projectId: 'prj-001', title: 'Paint tank', activities: steps };
