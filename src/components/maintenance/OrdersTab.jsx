@@ -94,14 +94,16 @@ export default function OrdersTab({ store, onDownload }) {
   const [forming, setForming] = useState(null);
   const [adding, setAdding] = useState(false);
   const form = (id, more = false) => { setForming(id); setAdding(more); };
-  const [filter, setFilter] = useState('queue');
+  const [filter, setFilter] = useState(() => (store.jobs.some(j => j.status === 'received') ? 'queue' : 'awaiting'));
   const lists = {
+    // Still with the line supervisor: shown so the engineer knows they are coming.
+    awaiting: store.jobs.filter(j => j.status === 'sent').sort((a, b) => RANK[a.urgency] - RANK[b.urgency] || a.requestedAt - b.requestedAt),
     queue: store.jobs.filter(j => j.status === 'received').sort((a, b) => RANK[a.urgency] - RANK[b.urgency] || a.requestedAt - b.requestedAt),
     open: store.jobs.filter(j => ['ordered', 'repairing'].includes(j.status)).sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.orderedAt - b.orderedAt),
     signoff: store.jobs.filter(j => j.status === 'completed').sort((a, b) => a.completedAt - b.completedAt),
     done: store.jobs.filter(j => ['closed', 'cancelled', 'returned'].includes(j.status)).sort((a, b) => b.requestedAt - a.requestedAt),
   };
-  const names = { queue: 'New requests', open: 'Open work orders', signoff: 'To sign off', done: 'History' };
+  const names = { awaiting: 'Waiting line approval', queue: 'New requests', open: 'Open work orders', signoff: 'To sign off', done: 'History' };
   const [more, setMore] = useState(false);
   const shown = more ? lists[filter] : lists[filter].slice(0, 80);
 
@@ -116,6 +118,8 @@ export default function OrdersTab({ store, onDownload }) {
         ) : (
           <JobCard key={job.id} job={job} index={i} open={filter === 'signoff'} store={store} chief
             attach={['closed', 'cancelled'].includes(job.status) ? [] : ['ordered', 'repairing', 'completed'].includes(job.status) ? ['photo', 'drawing', 'permit', 'lototo'] : ['photo', 'drawing']}>
+            {job.status === 'sent' && <Ask label="Take in now" tone="ok" needsText={false} onDone={() => store.act(job.id, 'receive', {})} />}
+            {job.canRestore && <Ask label="Restore" tone="ok" needsText={false} onDone={() => store.act(job.id, 'restore', {})} />}
             {job.status === 'received' && <button type="button" className="kmc-btn sm primary" onClick={() => form(job.id)}>Create work order</button>}
             {job.status === 'received' && <Ask label="Return" onDone={comment => store.act(job.id, 'return', { comment })} />}
             {['ordered', 'repairing'].includes(job.status) && <button type="button" className="kmc-btn sm" onClick={() => form(job.id)}>Change or reassign</button>}

@@ -149,10 +149,21 @@ function maintSettingsRead_() {
   return Object.assign({}, MAINT_DEFAULTS, saved);
 }
 
+// Cancelled requests can be restored for a week, then they leave the lists.
+var MAINT_RESTORE_MS = 7 * 86400000;
+function maintCancelledAt_(job) {
+  if (job.cancelledAt) return job.cancelledAt;
+  var h = (job.history || []).filter(function (n) { return n.what === "Cancelled"; }).pop();
+  return h ? h.at : 0;
+}
+function maintTrashed_(job, now) { return job.status === "cancelled" && now - maintCancelledAt_(job) > MAINT_RESTORE_MS; }
+
 // What one person is sent about a job.
 function maintView_(user, entry) {
   var job = Object.assign({}, entry.job);
   job.canApprove = !job.approvedAt && job.status !== "cancelled" && job.status !== "returned" && job.status !== "closed" && maintCanApprove_(user, job);
+  job.canRestore = job.status === "cancelled" && Date.now() - maintCancelledAt_(job) <= MAINT_RESTORE_MS &&
+    (maintIsChief_(user) || String(job.cancelledByUser || job.requester).toLowerCase() === String(user.username).toLowerCase());
   job.approverSignature = entry.approverSignature;
   job.closerSignature = entry.closerSignature;
   return job;
@@ -250,7 +261,7 @@ function maintenanceApi_(p) {
         designation: user.position || "", stations: user.assignedStations || [],
         // Read fresh from the accounts sheet: a role given after sign-in counts at once.
         role: user.role || "user", roles: user.roles || [] },
-      jobs: entries.filter(function (e) { return maintSees_(user, e.job); }).map(function (e) { return maintView_(user, e); }),
+      jobs: entries.filter(function (e) { return maintSees_(user, e.job) && !maintTrashed_(e.job, Date.now()); }).map(function (e) { return maintView_(user, e); }),
       machines: maintMachines_(maintSheet_(MAINT_MACHINE_TAB, MAINT_MACHINE_HEADERS)),
       settings: maintSettingsRead_(),
       technicians: chief ? allUsers_().filter(maintIsTeam_).map(function (u) { return { username: u.username, name: u.fullName || u.username, designation: u.position || "" }; }) : [],
@@ -407,9 +418,30 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
     if (is("closed", "cancelled")) return stage;
     if (!chief && !(mine && is("sent", "returned", "received")) && !(approver && is("sent"))) return stage;
     if (!comment) return { message: "Add a comment saying why." };
+    job.statusBeforeCancel = job.status;
     job.status = "cancelled";
+    job.cancelledAt = now;
+    job.cancelledByUser = user.username;
     job.comment = comment;
     return note("Cancelled");
+  }
+  if (act === "restore") {
+    if (!is("cancelled")) return stage;
+    if (now - maintCancelledAt_(job) > MAINT_RESTORE_MS) return { message: "Cancelled more than a week ago: it can no longer be restored." };
+    if (!(chief || String(job.cancelledByUser || job.requester).toLowerCase() === me)) return no;
+    job.status = job.statusBeforeCancel || (job.woId ? "ordered" : job.approvedAt || job.receivedAt ? "received" : "sent");
+    if (job.status === "received" && !job.receivedAt) job.receivedAt = now;
+    job.cancelledAt = 0;
+    job.comment = "";
+    return note("Restored");
+  }
+  if (act === "receive") {
+    // A request still waiting for the line supervisor: the engineer may take it in.
+    if (!chief) return no;
+    if (!is("sent")) return stage;
+    job.status = "received";
+    job.receivedAt = now;
+    return note("Taken in by maintenance before line approval");
   }
   if (act === "order" || act === "addTasks") {
     if (!chief) return no;
@@ -477,9 +509,19 @@ function maintStep_(user, entry, act, data, jobs, now, params) {
       return { job: child, after: function () { maintMail_([p.tech.email], "Work order " + child.woId + ": " + child.machineName, maintRows_(child).concat([["Needed by", child.dateNeeded]])); } };
     });
     var lead = picked[0].tech;
-    if (act === "order") {
-      entry.after = function () { maintMail_([lead.email], "Work order " + job.woId + ": " + job.machineName, maintRows_(job).concat([["Needed by", job.dateNeeded]])); };
-    }
+    var people = (act === "order" ? [{ name: job.technicianName, designation: job.technicianDesignation, woId: job.woId, date: job.dateNeeded }] : [])
+      .concat(entry.extra.map(function (c) { return { name: c.job.technicianName, designation: c.job.technicianDesignation, woId: c.job.woId, date: c.job.dateNeeded }; }));
+    job.assignedNotice = { at: now, people: people };
+    var tellRequester = function () {
+      if (String(job.requester).toLowerCase() === me) return;
+      maintMail_([job.email], "Assigned: " + job.machineName + " (" + job.woId + ")", maintRows_(job).concat(people.map(function (x) {
+        return ["Coming to do the work", x.name + (x.designation ? ", " + x.designation : "") + " (" + x.woId + ", needed by " + x.date + ")"];
+      })));
+    };
+    entry.after = function () {
+      if (act === "order") maintMail_([lead.email], "Work order " + job.woId + ": " + job.machineName, maintRows_(job).concat([["Needed by", job.dateNeeded]]));
+      tellRequester();
+    };
     var names = (act === "order" ? [job.technicianName] : []).concat(entry.extra.map(function (c) { return c.job.technicianName + " (" + c.job.woId + ")"; }));
     return note((act === "order" ? "Work order " + job.woId + " issued to " : "Tasks added for ") + names.join(", "));
   }

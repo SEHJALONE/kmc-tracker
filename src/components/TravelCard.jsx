@@ -566,6 +566,15 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
       .catch(err => { console.warn("Travel Card: station times unavailable.", err.message); setTimesError(true); setTimesLoading(false); });
   }, []);
 
+  // A station filled in before the times arrived (assigned station, Close and
+  // fill, restored session) read 0 minutes, which hid the downtime analysis.
+  // Fill the designed time in once the times are here.
+  useEffect(() => {
+    if (!stationTimesApi || !curCode || designedFromSheet) return;
+    const mins = stationTimesApi.getMinutes(`${modelKindOf(busModel)}:${curCode}`) ?? stationTimesApi.getMinutes(curCode) ?? 0;
+    if (mins > 0) { setDesignedTime(mins); setDesignedFromSheet(true); }
+  }, [stationTimesApi, curCode, busModel, designedFromSheet]);
+
   // Persist projects & reviewers to localStorage
   useEffect(() => { LS.set("kmc_projects", projects); }, [projects]);
   useEffect(() => { LS.set("kmc_reviewers", reviewers); }, [reviewers]);

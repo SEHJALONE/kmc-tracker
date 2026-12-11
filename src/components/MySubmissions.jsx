@@ -108,7 +108,7 @@ export default function MySubmissions({ onBack, onToggleTheme = null, onEdit, th
                     {STATUS_LABEL[item.approvalStatus] || item.approvalStatus}
                   </div>
                   {item.reviewComments && (
-                    <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.76)', marginTop: 4, maxWidth: 420 }}>"{item.reviewComments}"</div>
+                    <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.76)', marginTop: 4, maxWidth: 420, whiteSpace: 'pre-line' }}>"{item.reviewComments}"</div>
                   )}
                 </div>
                 {canEdit ? (

@@ -836,3 +836,24 @@ function checkSender() {
     ? "OK: emails will be sent as " + MAIL_FROM
     : "NOT FOUND: emails go out from the script owner's own address. Make MAIL_FROM exactly match one address in the list above.");
 }
+
+// A reviewer rejected a travel card: tell the person who filed it what to redo.
+function mailCardRejected_(headers, row, d, actor) {
+  const cell = function (name) { const c = headers.indexOf(name); return c > -1 ? String(row[c] || "") : ""; };
+  const owner = cell("submitted_by").trim().toLowerCase();
+  if (!owner) return;
+  const who = allUsers_().filter(function (u) {
+    return [u.fullName, u.username].some(function (n) { return String(n || "").trim().toLowerCase() === owner; });
+  })[0];
+  if (!who || !MAIL_EMAIL_RE.test(String(who.email || ""))) return;
+  const by = (userRecord_(actor.username) || {}).fullName || d.reviewer || actor.username;
+  mailSend_({
+    to: [who.email], subject: "[KMC Travel Card] Rework needed: " + cell("station_code") + " " + cell("vin"),
+    html: mailCard_("#dc2626", "Travel card rejected", mailEsc_(mailKampalaNow_()),
+      mailBox_(mailTable_([
+        ["Station", mailEsc_(cell("station_code") + " " + cell("station"))], ["VIN", mailEsc_(cell("vin"))],
+        ["Rejected by", mailEsc_(by)], ["What to redo", mailEsc_(String(d.reviewComments || "-").slice(0, 1500))],
+        ["Next step", "Open My Submissions, carry out the rework, correct the card and send it again."],
+      ])) + mailButton_("Open the tracker", "#10b981")),
+  });
+}

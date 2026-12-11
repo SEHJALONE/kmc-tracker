@@ -166,6 +166,7 @@ export default function RequestTab({ store, username, prefill }) {
             ))}
           </section>
         )}
+        <AssignedNotices jobs={mine} />
         <section aria-label="My requests">
           <h3 className="mx-heading">My requests</h3>
           {!mine.length && <Empty>{store.loading ? 'Loading…' : 'Nothing sent yet.'}</Empty>}
@@ -177,11 +178,37 @@ export default function RequestTab({ store, username, prefill }) {
           ) : (
             <JobCard key={job.id} job={job} index={i} open={job.status === 'returned'} store={store} attach={['closed', 'cancelled'].includes(job.status) ? [] : ['photo']}>
               {job.status === 'returned' && <button type="button" className="kmc-btn sm primary" onClick={() => setEditing(job.id)}>Correct and send again</button>}
+              {job.canRestore && <Ask label="Restore request" tone="ok" needsText={false} onDone={() => store.act(job.id, 'restore', {})} />}
               {['sent', 'returned', 'received'].includes(job.status) && <Ask label="Cancel request" tone="danger" onDone={comment => store.act(job.id, 'cancel', { comment })} />}
             </JobCard>
           )))}
         </section>
       </div>
     </div>
+  );
+}
+
+// In-app notice: who is coming to work on my request. Hidden once read.
+const SEEN_KEY = 'kmc-maint-seen-assign';
+function AssignedNotices({ jobs }) {
+  const [seen, setSeen] = useState(() => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); } catch { return {}; } });
+  const fresh = jobs.filter(j => j.assignedNotice && !['closed', 'cancelled'].includes(j.status) && seen[j.id] !== j.assignedNotice.at);
+  if (!fresh.length) return null;
+  const dismiss = job => {
+    const next = { ...seen, [job.id]: job.assignedNotice.at };
+    setSeen(next);
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(next)); } catch { /* private window */ }
+  };
+  return (
+    <section aria-label="Notifications">
+      <h3 className="mx-heading">Notifications ({fresh.length})</h3>
+      {fresh.map(job => (
+        <div key={job.id} className="kmc-panel mx-done" role="status">
+          <strong>{job.machineName}</strong>: work order {job.woId} assigned.{' '}
+          {job.assignedNotice.people.map(p => `${p.name}${p.designation ? `, ${p.designation}` : ''} is coming (needed by ${p.date})`).join('; ')}.{' '}
+          <button type="button" className="kmc-btn sm ghost" onClick={() => dismiss(job)}>Got it</button>
+        </div>
+      ))}
+    </section>
   );
 }

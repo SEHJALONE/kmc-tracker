@@ -124,6 +124,9 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
   // Approved cards open as a record: no edits, no new decision.
   const readOnly = !!selected && !PENDING_STATUSES.includes(selected.approvalStatus);
   const [reviewFields, setReviewFields] = useState({ approvalStatus: '', reviewComments: '', reviewer: currentUserName || '' });
+  // Rejected: the activities (picked or typed) the person who filed the card must redo.
+  const [rework, setRework] = useState([]);
+  const [reworkText, setReworkText] = useState('');
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(null); // non-null while "Edit details" is open
   const [toast, setToast] = useState(null);
@@ -137,7 +140,7 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
     setSelected(item);
     setDraft(null);
     setSignPin('');
-    setReviewFields({ approvalStatus: '', reviewComments: '', reviewer: currentUserName || '' });
+    setReviewFields({ approvalStatus: '', reviewComments: '', reviewer: currentUserName || '' }); setRework([]); setReworkText('');
   }
 
   // Production Management: saves the corrected card, leaving its review status alone.
@@ -163,10 +166,14 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
 
 Correct it with Edit details before approving, or send the card back.`); return; }
     }
+    const redo = [...rework, ...reworkText.split('\n').map(t => t.trim()).filter(Boolean)];
+    if (reviewFields.approvalStatus === 'rejected' && !redo.length) { alert('Pick or type the activities that need rework.'); return; }
     const review = {
       recordId: selected.recordId,
       approvalStatus: reviewFields.approvalStatus,
-      reviewComments: reviewFields.reviewComments,
+      reviewComments: reviewFields.approvalStatus === 'rejected'
+        ? [`Rework: ${redo.join('; ')}`, reviewFields.reviewComments.trim()].filter(Boolean).join('\n')
+        : reviewFields.reviewComments,
       reviewer: reviewFields.reviewer,
       reviewDate: new Date().toISOString().slice(0, 10),
     };
@@ -513,6 +520,19 @@ Correct it with Edit details before approving, or send the card back.`); return;
                 <option value="rejected">Rejected / Rework required</option>
               </select>
             </div>
+            {reviewFields.approvalStatus === 'rejected' && (
+              <div style={{ marginBottom: 14 }}>
+                <label style={{ display: 'block', fontSize: 10, color: muted, fontFamily: mono, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 5 }}>Activities needing rework</label>
+                {Object.keys(selected.activityStatuses || {}).map(a => (
+                  <label key={a} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12.5, padding: '4px 0' }}>
+                    <input type="checkbox" checked={rework.includes(a)} onChange={() => setRework(r => (r.includes(a) ? r.filter(x => x !== a) : [...r, a]))} />
+                    <span>{a}</span>
+                  </label>
+                ))}
+                <textarea style={{ ...inp, resize: 'vertical', minHeight: 48, marginTop: 6 }} value={reworkText} onChange={e => setReworkText(e.target.value)} placeholder="Or type the tasks to redo, one per line" />
+                <div style={{ fontSize: 11.5, color: muted, marginTop: 4 }}>The person who filed the card gets these by email and in My Submissions.</div>
+              </div>
+            )}
             <div style={{ marginBottom: 14 }}>
               <label style={{ display: 'block', fontSize: 10, color: muted, fontFamily: mono, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 5 }}>Reviewer name</label>
               <input style={inp} value={reviewFields.reviewer} onChange={e => setReviewFields(f => ({ ...f, reviewer: e.target.value }))} placeholder="Your name" />

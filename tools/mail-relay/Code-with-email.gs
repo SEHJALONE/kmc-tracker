@@ -1135,6 +1135,10 @@ function updateSubmission_(d, actor) {
       if (prior) writeSignoff_(d.recordId, Object.assign(prior, { signature: "", signed_at: "" }));
     }
 
+    if (isReviewer && d.approvalStatus === "rejected") {
+      try { mailCardRejected_(headers, data[i], d, actor); } catch (err) { Logger.log("Rejection email: " + (err && err.message || err)); }
+    }
+
     return response({ status: "ok", recordId: d.recordId, signed: !!signer });
   }
   return response({ status: "error", message: "not-found" });
