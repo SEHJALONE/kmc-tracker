@@ -63,3 +63,24 @@ describe('register', () => {
     expect('kra' in registerRow({ ...proc, kra: '' })).toBe(false);
   });
 });
+
+describe('deleting a project', () => {
+  it('removes it, leaves a marker, and an old copy elsewhere cannot bring it back', async () => {
+    const { withProjectProcess, mergeProjectProcesses } = await import('../data/projectProcess');
+    const saved = { ...proc, updatedAt: '2026-12-10T08:00:00.000Z' };
+    const live = { projectProcesses: { 'TST-9': saved }, other: 1 };
+    const after = withProjectProcess(live, 'tst-9', null);
+    expect(after.projectProcesses['TST-9']).toBeUndefined();
+    expect(after.deletedProjectProcesses['TST-9']).toBeTruthy();
+    expect(after.other).toBe(1);
+    // Another browser still holds the old copy and saves a different project.
+    const next = withProjectProcess(after, 'OTH-1', { id: 'OTH-1', name: 'Other', lines: [] }, { 'TST-9': saved });
+    expect(next.projectProcesses['TST-9']).toBeUndefined();
+    expect(next.projectProcesses['OTH-1']).toBeTruthy();
+    // Setting the ID up again clears the marker.
+    const again = withProjectProcess(next, 'TST-9', { ...proc, updatedAt: new Date().toISOString() });
+    expect(again.projectProcesses['TST-9']).toBeTruthy();
+    expect(again.deletedProjectProcesses['TST-9']).toBeUndefined();
+    expect(mergeProjectProcesses({}, { 'TST-9': saved }, {})['TST-9']).toBeTruthy();
+  });
+});

@@ -3132,7 +3132,7 @@ function saveOtherProjects_(params) {
   let d;
   try { d = JSON.parse(params.payload || "{}"); } catch (err) { return response({ status: "error", message: "bad-json" }); }
   const rows = Array.isArray(d.projects) ? d.projects.slice(0, 500) : [];
-  const out = { added: [], updated: [], invalid: [] };
+  const out = { added: [], updated: [], invalid: [], removed: [], inUse: [] };
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     const list = otherProjects_().slice();
@@ -3140,6 +3140,14 @@ function saveOtherProjects_(params) {
     rows.forEach(function (r) {
       r = r || {};
       const id = joClip_(r.id, 40).toUpperCase();
+      // Deleting a project: refused while job orders are filed under it
+      // (retire it instead). Filed Travel Cards stay as they are.
+      if (r.remove === true) {
+        if (projectHasJobOrders_(id)) { out.inUse.push(id); return; }
+        const k = list.findIndex(function (p) { return String(p.id).toUpperCase() === id; });
+        if (k > -1) { list.splice(k, 1); out.removed.push(id); }
+        return;
+      }
       const name = joClip_(r.name, 120);
       if (!/^[A-Z0-9][A-Z0-9._\/-]*$/.test(id) || !name) { out.invalid.push(id || name || "(blank)"); return; }
       const lines = (Array.isArray(r.lines) ? r.lines : []).filter(function (l) { return JO_LINES.indexOf(l) > -1; });
@@ -3156,9 +3164,20 @@ function saveOtherProjects_(params) {
       if (k > -1) { list[k] = Object.assign({}, list[k], rec); out.updated.push(id); }
       else { rec.createdBy = user.username; rec.createdAt = now; list.push(rec); out.added.push(id); }
     });
-    if (out.added.length || out.updated.length) joSettingsSet_("otherProjects", list);
+    if (out.added.length || out.updated.length || out.removed.length) joSettingsSet_("otherProjects", list);
     return response({ status: "ok", result: out, projects: list });
   } finally { lock.releaseLock(); }
+}
+
+// True when any job order (not deleted) is filed under the project.
+function projectHasJobOrders_(id) {
+  const sh = SpreadsheetApp.openById(TRACKER_SHEET_ID).getSheetByName(JOB_ORDERS_TAB);
+  if (!sh) return false;
+  const data = sh.getDataRange().getValues();
+  const h = data[0].map(function (x) { return String(x).toLowerCase().trim(); });
+  const pc = h.indexOf("project_id"), sc = h.indexOf("status");
+  if (pc < 0) return false;
+  return data.slice(1).some(function (r) { return String(r[pc]).toUpperCase() === id && String(r[sc] || "") !== "deleted"; });
 }
 
 // Operators choose which machine cuts each material specification. Saved on

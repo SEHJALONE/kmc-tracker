@@ -43,13 +43,26 @@ describe('Other projects, deleting and commenting on job orders', () => {
     let r = await call('saveOtherProjects', paint, { projects: [
       { id: 'prj-001', name: 'Water tank', client: 'Client A' }, { id: 'bad id', name: 'x' }, { id: 'PRJ-002', name: 'Trailer', lines: ['Machine Shop', 'Nope'] },
     ] });
-    expect(r.result).toEqual({ added: ['PRJ-001', 'PRJ-002'], updated: [], invalid: ['BAD ID'] });
+    expect(r.result).toEqual({ added: ['PRJ-001', 'PRJ-002'], updated: [], invalid: ['BAD ID'], removed: [], inUse: [] });
     r = await call('saveOtherProjects', sup, { projects: [{ id: 'PRJ-001', name: 'Water tank 10k', active: false }] });
     expect(r.result.updated).toEqual(['PRJ-001']);
     const data = await call('listJobData', op, {});
     expect(data.otherProjects).toHaveLength(2);
     expect(data.otherProjects[0]).toMatchObject({ id: 'PRJ-001', name: 'Water tank 10k', active: false, createdBy: 'sup.paint' });
     expect(data.otherProjects[1].lines).toEqual(['Machine Shop']);
+  });
+
+  it('deletes a project from the register, keeps the KRA on a save that sends none', async () => {
+    await call('saveOtherProjects', sup, { projects: [{ id: 'DEL-1', name: 'Gone soon', kra: '9. Test Area' }] });
+    await call('saveOtherProjects', sup, { projects: [{ id: 'DEL-1', name: 'Gone soon', unitTracked: true }] });
+    let data = await call('listJobData', op, {});
+    const kept = data.otherProjects.find(p => p.id === 'DEL-1');
+    expect(kept.kra).toBe('9. Test Area');
+    expect(kept.lines).toEqual([]);
+    const r = await call('saveOtherProjects', sup, { projects: [{ id: 'del-1', remove: true }] });
+    expect(r.result.removed).toEqual(['DEL-1']);
+    data = await call('listJobData', op, {});
+    expect(data.otherProjects.some(p => p.id === 'DEL-1')).toBe(false);
   });
 
   it('keeps an optional VIN or machine serial number, and the part details, on an other-project job order', async () => {

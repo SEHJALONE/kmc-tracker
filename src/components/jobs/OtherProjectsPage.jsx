@@ -8,7 +8,9 @@ import {
 } from '../../data/jobOrders';
 import { useJobData, JOB_ERRORS } from '../../hooks/useJobData';
 import { firstLoad } from '../../data/jobOrders';
-import { normalizeProjectProcesses } from '../../data/projectProcess';
+import { normalizeProjectProcesses, withProjectProcess } from '../../data/projectProcess';
+import { readLiveCatalog } from '../../hooks/useCatalog';
+import { unitCardProjectId } from '../../data/projectUnits';
 import ProjectProcessEditor from './ProjectProcessEditor';
 import ProjectTracker, { ProjectCard } from './ProjectBoard';
 import ProjectDashboard from './ProjectDashboard';
@@ -125,9 +127,44 @@ function JobsTab({ jobData }) {
 
 const blank = { id: '', name: '', kra: '', client: '', description: '', lines: [...JO_LINES] };
 
+// Deletes a project: its set-up (lines, stations, unit list) from the catalog
+// and its entry from the register. The server refuses while job orders are
+// filed under it; Travel Cards already filed stay on record.
+export async function deleteProject(p, { jobData, catalog, saveCatalog, cardCount = 0 }) {
+  const id = String(p.id).toUpperCase();
+  const inRegister = (jobData.otherProjects || []).some(r => String(r.id).toUpperCase() === id);
+  const hasProcess = !!normalizeProjectProcesses(catalog?.projectProcesses)[id];
+  if (!window.confirm(`Delete ${id} · ${p.name || ''}?\n\n${hasProcess ? 'Its lines, stations and unit list are removed' : 'It is removed'}${inRegister ? ' and it leaves the register' : ''}.`
+    + `${cardCount ? ` The ${cardCount} Travel Card${cardCount === 1 ? '' : 's'} filed for it stay on record.` : ''}\n\nThis cannot be undone.`)) return null;
+  if (inRegister) {
+    const r = await jobData.saveOtherProjects([{ id, remove: true }]);
+    const res = r?.result || {};
+    if (!Array.isArray(res.removed)) throw new Error('The server script is out of date and cannot delete projects yet. Redeploy Code-with-email.gs.');
+    if ((res.inUse || []).includes(id)) throw new Error(`Job orders are filed under ${id}, so it cannot be deleted. Retire it in the register instead.`);
+  }
+  if (hasProcess) {
+    const live = await readLiveCatalog();
+    if (!live) throw new Error('The live catalog could not be read. Try again.');
+    const res = await saveCatalog(withProjectProcess(live, id, null, catalog?.projectProcesses));
+    if (!res?.ok) throw new Error(`The project set-up was not removed${res?.error ? ` (${res.error})` : ''}.`);
+  }
+  return `${id} deleted.`;
+}
+
 function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes, children }) {
   const [editing, setEditing] = useState(null);   // { project?, registerEntry? }
+  const [delMsg, setDelMsg] = useState('');
+  const [deleting, setDeleting] = useState('');
+  const { submissions } = useSubmissionsData();
   const register = jobData.otherProjects || [];
+  async function remove(p) {
+    setDeleting(p.id); setDelMsg('');
+    try {
+      const done = await deleteProject(p, { jobData, catalog, saveCatalog, cardCount: submissions.filter(c => unitCardProjectId(c.project) === String(p.id).toUpperCase()).length });
+      if (done) setDelMsg(done);
+    } catch (e) { setDelMsg(`Error: ${JOB_ERRORS[e.message] || e.message}`); }
+    setDeleting('');
+  }
   const retired = new Set(register.filter(p => p.active === false).map(p => p.id));
   const cards = [
     ...Object.values(processes).filter(p => !retired.has(p.id)),
@@ -145,6 +182,7 @@ function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes
         {canEditCatalog && <button className="kmc-btn primary" onClick={() => setEditing({})}>+ Set up a project</button>}
       </div>
       {!canEditCatalog && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>An admin sets up each project's lines, stations and picture.</div>}
+      {delMsg && <div role="status" style={{ fontSize: 13, color: delMsg.startsWith('Error:') ? 'var(--accent-text)' : 'var(--text-secondary)' }}>{delMsg}</div>}
       {!cards.length && <div className="kmc-panel" style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>No projects yet.</div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
         {cards.map(p => (
@@ -154,6 +192,7 @@ function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes
                 {p.unset ? <span>Lines and stations not set up yet.</span> : <span>{p.lines.reduce((n, l) => n + l.stations.length, 0)} stations on {p.lines.length} line{p.lines.length === 1 ? '' : 's'}</span>}
                 <span style={{ flex: 1 }} />
                 {canEditCatalog && <button className="kmc-btn ghost" style={{ fontSize: 12, padding: '3px 9px' }} onClick={() => setEditing(p.unset ? { registerEntry: p } : { project: p })}>{p.unset ? 'Set up' : 'Edit'}</button>}
+                {canEditCatalog && <button className="kmc-btn ghost danger" style={{ fontSize: 12, padding: '3px 9px' }} disabled={!!deleting} onClick={e => { e.stopPropagation(); remove(p); }} aria-label={`Delete ${p.id}`}>{deleting === p.id ? 'Deleting…' : 'Delete'}</button>}
               </div>
             )} />
         ))}
@@ -163,7 +202,7 @@ function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes
   );
 }
 
-function ProjectsTab({ jobData }) {
+function ProjectsTab({ jobData, processes = {}, catalog }) {
   const canEdit = (jobData.manageLines || []).length > 0;
   const [draft, setDraft] = useState(blank);
   const [msg, setMsg] = useState('');
@@ -229,6 +268,10 @@ function ProjectsTab({ jobData }) {
                   <td style={{ ...td, whiteSpace: 'nowrap' }}>
                     <button className="kmc-btn ghost" style={{ fontSize: 12, padding: '3px 9px' }} onClick={() => { setDraft({ ...blank, ...p }); window.scrollTo(0, document.body.scrollHeight); }}>Edit</button>
                     <button className="kmc-btn ghost" style={{ fontSize: 12, padding: '3px 9px' }} disabled={busy} onClick={() => send([{ ...p, active: p.active === false }])}>{p.active === false ? 'Restore' : 'Retire'}</button>
+                    {!processes[String(p.id).toUpperCase()] && (
+                      <button className="kmc-btn ghost danger" style={{ fontSize: 12, padding: '3px 9px' }} disabled={busy} aria-label={`Delete ${p.id}`}
+                        onClick={async () => { setBusy(true); setMsg(''); try { const d = await deleteProject(p, { jobData, catalog }); if (d) setMsg(d); } catch (e) { setMsg(`Error: ${JOB_ERRORS[e.message] || e.message}`); } setBusy(false); }}>Delete</button>
+                    )}
                   </td>
                 )}
               </tr>
@@ -323,7 +366,7 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       )}
       {tab === 'Projects' && (
         <ProjectCards catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog && !!saveCatalog} jobData={jobData} processes={processes}>
-          <div style={{ marginTop: 10 }}><ProjectsTab jobData={jobData} /></div>
+          <div style={{ marginTop: 10 }}><ProjectsTab jobData={jobData} processes={processes} catalog={catalog} /></div>
         </ProjectCards>
       )}
       {tab === 'Cut lists' && (msProjects.length

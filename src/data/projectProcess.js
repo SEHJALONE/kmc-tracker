@@ -129,21 +129,27 @@ export function projectProcessErrors(proc, existing = {}, isNew = false) {
 // `local`: the processes this browser already has. The live read can lag a
 // save by some seconds, so a process saved here a moment ago may be missing
 // from it, or older: the newer copy is kept (see mergeProjectProcesses).
+// The catalog with one project changed, added, or (proc = null) deleted. A
+// deleted project leaves a dated marker in deletedProjectProcesses, so a
+// browser still holding the old copy cannot put it back; setting the same ID up
+// again clears the marker.
 export function withProjectProcess(liveCatalog, id, proc, local = null) {
   const live = liveCatalog && typeof liveCatalog === 'object' ? liveCatalog : {};
-  const list = mergeProjectProcesses(live.projectProcesses, local);
+  const deleted = { ...(live.deletedProjectProcesses && typeof live.deletedProjectProcesses === 'object' ? live.deletedProjectProcesses : {}) };
+  const list = mergeProjectProcesses(live.projectProcesses, local, deleted);
   const key = clip(id, 40).toUpperCase();
-  if (proc) list[key] = { ...cleanProjectProcess(proc), id: key };
-  else delete list[key];
-  return { ...live, projectProcesses: list };
+  if (proc) { list[key] = { ...cleanProjectProcess(proc), id: key }; delete deleted[key]; }
+  else { delete list[key]; deleted[key] = new Date().toISOString(); }
+  return { ...live, projectProcesses: list, deletedProjectProcesses: deleted };
 }
 
 // The live processes, with any this browser holds a newer copy of (by
-// updatedAt) or that the live read does not have yet. Processes are never
-// deleted, so nothing is lost by keeping the local ones.
-export function mergeProjectProcesses(live, local) {
+// updatedAt) or that the live read does not have yet, except those deleted
+// after this browser's copy was last saved.
+export function mergeProjectProcesses(live, local, deleted = {}) {
   const out = normalizeProjectProcesses(live);
   for (const [id, p] of Object.entries(normalizeProjectProcesses(local))) {
+    if (deleted[id] && String(deleted[id]) >= String(p.updatedAt || '')) continue;
     if (!out[id] || String(p.updatedAt) > String(out[id].updatedAt)) out[id] = p;
   }
   return out;
