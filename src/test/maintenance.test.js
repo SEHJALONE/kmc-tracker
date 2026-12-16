@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   tabsFor, nextWorkOrderId, plannedMinutes, periodFor, shiftPeriod, computeKpis, kpiStatus, weeklySummary,
-  trend, downtimeByWorkshop, spareTotal, progressOf, machineKey, readMachineCsv, compareUpload, DEFAULT_SETTINGS, isOutOfHours, jobsBehind,
+  trend, downtimeByWorkshop, spareTotal, progressOf, machineKey, readMachineCsv, compareUpload, DEFAULT_SETTINGS, isOutOfHours, jobsBehind, WORKSHOPS, workshopChoices,
 } from '../data/maintenance';
 
 // Kampala is UTC+3: 08:00 local is 05:00Z.
@@ -175,5 +175,22 @@ describe('isOutOfHours (Kampala time)', () => {
     const night = { startHour: 22, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5] };
     expect(isOutOfHours(at('2026-12-09T23:00:00Z'), night)).toBe(false);  // Thu 02:00, Wed shift
     expect(isOutOfHours(at('2026-12-10T06:00:00Z'), night)).toBe(true);   // Thu 09:00
+  });
+});
+
+describe('split workshops', () => {
+  it('lists Parts Making, Welding Line, Chassis Line and Warehouse apart', () => {
+    for (const w of ['Parts Making', 'Welding Line', 'Chassis Line', 'Warehouse']) expect(WORKSHOPS).toContain(w);
+    expect(WORKSHOPS).not.toContain('Parts Making & Welding Line');
+    expect(WORKSHOPS).not.toContain('Chassis Line and Warehouse');
+  });
+  it('keeps an old name on offer while machines or requests still use it', () => {
+    expect(workshopChoices(['Chassis Line and Warehouse', 'Warehouse', ''])).toEqual([...WORKSHOPS, 'Chassis Line and Warehouse']);
+  });
+  it('asks for one of the two new workshops when a list still has the old name', () => {
+    const r = compareUpload([], [{ line: 2, workshop: 'Parts Making & Welding Line', name: 'Test press', make: '', serial: '' },
+      { line: 3, workshop: 'warehouse', name: 'Test forklift', make: '', serial: '' }]);
+    expect(r.invalid[0].why).toMatch(/now two workshops: put Parts Making or Welding Line/);
+    expect(r.added.map(m => m.workshop)).toEqual(['Warehouse']);
   });
 });

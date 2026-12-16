@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { PROBLEMS, URGENCIES, WORKSHOPS, machineLabel, isOutOfHours } from '../../data/maintenance';
+import { PROBLEMS, URGENCIES, workshopChoices, machineLabel, isOutOfHours } from '../../data/maintenance';
 import { LINES, stationsByLine, lookupStation } from '../../data/stations';
 import { Ask, Chips, Empty, Field, FilePick, JobCard, PendingFiles, Select, sendFiles } from './parts';
 
@@ -32,7 +32,7 @@ export function RequestForm({ store, initial = {}, onSent, submitLabel = 'Send r
   const [error, setError] = useState('');
   const set = changes => setF(v => ({ ...v, ...changes }));
   const machines = useMemo(() => store.machines.filter(m => m.workshop === f.workshop).sort((a, b) => a.name.localeCompare(b.name)), [store.machines, f.workshop]);
-  const workshops = useMemo(() => [...new Set([...WORKSHOPS, ...store.machines.map(m => m.workshop)])], [store.machines]);
+  const workshops = useMemo(() => workshopChoices(store.machines.map(m => m.workshop)), [store.machines]);
   // Read each time: the catalog can load after the form opens.
   const all = allStations();
   const own = all.filter(s => (me.stations || []).includes(s.value));

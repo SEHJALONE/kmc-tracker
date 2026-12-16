@@ -151,7 +151,7 @@ export async function deleteProject(p, { jobData, catalog, saveCatalog, cardCoun
   return `${id} deleted.`;
 }
 
-function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes, children }) {
+function ProjectCards({ catalog, saveCatalog, canEditCatalog, canEditRegister = false, jobData, processes, children }) {
   const [editing, setEditing] = useState(null);   // { project?, registerEntry? }
   const [delMsg, setDelMsg] = useState('');
   const [deleting, setDeleting] = useState('');
@@ -192,7 +192,7 @@ function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes
                 {p.unset ? <span>Lines and stations not set up yet.</span> : <span>{p.lines.reduce((n, l) => n + l.stations.length, 0)} stations on {p.lines.length} line{p.lines.length === 1 ? '' : 's'}</span>}
                 <span style={{ flex: 1 }} />
                 {canEditCatalog && <button className="kmc-btn ghost" style={{ fontSize: 12, padding: '3px 9px' }} onClick={() => setEditing(p.unset ? { registerEntry: p } : { project: p })}>{p.unset ? 'Set up' : 'Edit'}</button>}
-                {canEditCatalog && <button className="kmc-btn ghost danger" style={{ fontSize: 12, padding: '3px 9px' }} disabled={!!deleting} onClick={e => { e.stopPropagation(); remove(p); }} aria-label={`Delete ${p.id}`}>{deleting === p.id ? 'Deleting…' : 'Delete'}</button>}
+                {(canEditCatalog || (p.unset && canEditRegister)) && <button className="kmc-btn ghost danger" style={{ fontSize: 12, padding: '3px 9px' }} disabled={!!deleting} onClick={e => { e.stopPropagation(); remove(p); }} aria-label={`Delete ${p.id}`}>{deleting === p.id ? 'Deleting…' : 'Delete'}</button>}
               </div>
             )} />
         ))}
@@ -202,8 +202,10 @@ function ProjectCards({ catalog, saveCatalog, canEditCatalog, jobData, processes
   );
 }
 
-function ProjectsTab({ jobData, processes = {}, catalog }) {
-  const canEdit = (jobData.manageLines || []).length > 0;
+function ProjectsTab({ jobData, processes = {}, catalog, leadsProjects = false }) {
+  // Line supervisors, and supervisors and managers of Other Projects (the
+  // server lets both change the register).
+  const canEdit = (jobData.manageLines || []).length > 0 || leadsProjects;
   const [draft, setDraft] = useState(blank);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -365,8 +367,8 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
         </div>
       )}
       {tab === 'Projects' && (
-        <ProjectCards catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog && !!saveCatalog} jobData={jobData} processes={processes}>
-          <div style={{ marginTop: 10 }}><ProjectsTab jobData={jobData} processes={processes} catalog={catalog} /></div>
+        <ProjectCards catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog && !!saveCatalog} canEditRegister={manage.length > 0 || leadsProjects} jobData={jobData} processes={processes}>
+          <div style={{ marginTop: 10 }}><ProjectsTab jobData={jobData} processes={processes} catalog={catalog} leadsProjects={leadsProjects} /></div>
         </ProjectCards>
       )}
       {tab === 'Cut lists' && (msProjects.length

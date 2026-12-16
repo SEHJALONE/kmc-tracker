@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KPI_ROWS, WORKSHOPS, jobsBehind, machineLabel, periodFor, shiftPeriod } from '../../data/maintenance';
+import { KPI_ROWS, workshopChoices, jobsBehind, machineLabel, periodFor, shiftPeriod } from '../../data/maintenance';
 import { downloadReportExcel, downloadReportPdf, reportData } from '../../export/maintenanceReport';
 import { StatTile } from '../ui/Charts';
 import { Chips, Empty, Field, JobCard, Select } from './parts';
@@ -102,7 +102,7 @@ export default function DashboardTab({ store }) {
           <button type="button" className="kmc-btn sm" aria-label="Later period" disabled={period.end > Date.now()} onClick={() => { setPeriod(shiftPeriod(period, 1)); setDrill(null); }}>›</button>
         </div>
         <div className="mx-grid">
-          <Field label="Workshop"><Select value={workshop} placeholder="All workshops" options={WORKSHOPS} onChange={w => { setWorkshop(w); setMachineId(''); }} /></Field>
+          <Field label="Workshop"><Select value={workshop} placeholder="All workshops" options={workshopChoices(store.machines.map(m => m.workshop), store.jobs.map(j => j.workshop))} onChange={w => { setWorkshop(w); setMachineId(''); }} /></Field>
           <Field label="Machine"><Select value={machineId} placeholder="All machines" options={machines.map(m => ({ value: m.id, label: machineLabel(m) }))} onChange={setMachineId} /></Field>
         </div>
         <div className="mx-actions">

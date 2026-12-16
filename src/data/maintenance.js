@@ -3,7 +3,15 @@
 // The server enforces the same permissions (tools/mail-relay/Maintenance.gs).
 import { parseCsv } from '../utils/csv';
 
-export const WORKSHOPS = ['Machine Shop', 'Parts Making & Welding Line', 'Chassis Line and Warehouse', 'Paint Shop', 'Trim Shop', 'QIT'];
+export const WORKSHOPS = ['Machine Shop', 'Parts Making', 'Welding Line', 'Chassis Line', 'Warehouse', 'Paint Shop', 'Trim Shop', 'QIT'];
+// Workshops that used to be one and are now two. Requests filed under the old
+// name keep it; machines move by editing them or uploading the list again.
+export const SPLIT_WORKSHOPS = {
+  'Parts Making & Welding Line': ['Parts Making', 'Welding Line'],
+  'Chassis Line and Warehouse': ['Chassis Line', 'Warehouse'],
+};
+// The workshops to offer: today's, then any older name still in use.
+export const workshopChoices = (...inUse) => [...new Set([...WORKSHOPS, ...inUse.flat().filter(Boolean)])];
 
 export const URGENCIES = [
   { id: 'critical', label: 'Critical', note: 'Production halted', colour: '#dc2626' },
@@ -337,7 +345,12 @@ export function compareUpload(existing, rows) {
   const seen = new Map();
   for (const row of rows) {
     const workshop = WORKSHOPS.find(w => w.toLowerCase() === row.workshop.toLowerCase());
-    if (!row.name || !workshop) { result.invalid.push({ ...row, why: !row.name ? 'No equipment name' : `Unknown workshop "${row.workshop}"` }); continue; }
+    const split = Object.entries(SPLIT_WORKSHOPS).find(([old]) => old.toLowerCase() === row.workshop.toLowerCase());
+    if (!row.name || !workshop) {
+      result.invalid.push({ ...row, why: !row.name ? 'No equipment name'
+        : split ? `"${split[0]}" is now two workshops: put ${split[1][0]} or ${split[1][1]}` : `Unknown workshop "${row.workshop}"` });
+      continue;
+    }
     const clean = { workshop, name: row.name, make: row.make, serial: row.serial };
     const key = machineKey(clean);
     if (seen.has(low(key))) {

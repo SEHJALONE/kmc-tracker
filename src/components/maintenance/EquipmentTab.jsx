@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { MACHINE_CSV_HEADERS, WORKSHOPS, compareUpload, machineKey, readMachineCsv } from '../../data/maintenance';
+import { MACHINE_CSV_HEADERS, WORKSHOPS, compareUpload, workshopChoices, machineKey, readMachineCsv } from '../../data/maintenance';
 import { downloadCsv } from '../../utils/csv';
 import { Chips, Empty, Field, Select } from './parts';
 
@@ -84,7 +84,7 @@ export default function EquipmentTab({ store, onRequest }) {
   const [confirming, setConfirming] = useState('');
   const [limit, setLimit] = useState(60);
   const [error, setError] = useState('');
-  const workshops = useMemo(() => [...new Set([...WORKSHOPS, ...store.machines.map(m => m.workshop)])], [store.machines]);
+  const workshops = useMemo(() => workshopChoices(store.machines.map(m => m.workshop)), [store.machines]);
   const q = query.trim().toLowerCase();
   const shown = store.machines
     .filter(m => (!workshop || m.workshop === workshop) && (!q || `${m.name} ${m.make} ${m.serial}`.toLowerCase().includes(q)))
