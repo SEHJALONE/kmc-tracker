@@ -32,7 +32,7 @@ const task = {
 
 beforeEach(() => {
   filed.length = 0; added.length = 0; removed.length = 0;
-  delete shared['WASTE-PU-TST-9-E01-01']; delete shared['TOOLS-PU-TST-9-E01-01'];
+  for (const k of Object.keys(shared)) if (k !== 'OPS-PU-TST-9-E01-01') delete shared[k];
   localStorage.clear();
   localStorage.setItem('kmc_username', 'a.kigozi');
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
@@ -122,5 +122,37 @@ describe('project unit card in the Travel Card', () => {
     fireEvent.click(await screen.findByText(/Continue to activities/));
     expect(screen.getByLabelText('Waste generated').value).toBe('Solvent rags');
     expect(screen.getByLabelText('Tools used').value).toBe('');
+  });
+
+  it('ticks the staff and fills the PPE last filed at the station, and keeps the new ones', async () => {
+    shared['SEL-PU-TST-9-E01-01'] = ['["Juma Okello"]'];
+    shared['PPE-PU-TST-9-E01-01'] = ['{"Safety helmet":3,"Welding mask":1}'];
+    render(<TravelCard unitMode catalog={catalog} role="supervisor" currentUserName="Amani Kigozi" taskPrefill={task} />);
+    await waitFor(() => expect(screen.getByLabelText('Station').value).toBe('Cabinet Line|E01-01'));
+    expect(screen.getByText('Juma Okello').closest('label').querySelector('input').checked).toBe(true);
+    const qty = name => screen.getByText(name).parentElement.querySelector('input');
+    expect(qty('Safety helmet').value).toBe('3');
+    expect(qty('Welding mask').value).toBe('1');
+  });
+
+  it('remembers the filed staff, PPE and quantities only once the card is filed', async () => {
+    render(<TravelCard unitMode catalog={catalog} role="user" currentUserName="Amani Kigozi" taskPrefill={task} />);
+    await waitFor(() => expect(screen.getByLabelText('Station').value).toBe('Cabinet Line|E01-01'));
+    fireEvent.click(screen.getByText('Juma Okello').closest('label').querySelector('input'));
+    fireEvent.click(await screen.findByText(/Continue to activities/));
+    fireEvent.click(screen.getByText('ALL COMPLETE'));
+    expect(added).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByText(/Submit for Review/)); });
+    await waitFor(() => expect(added.map(([k]) => k)).toEqual(expect.arrayContaining(['SEL-PU-TST-9-E01-01', 'PPE-PU-TST-9-E01-01'])));
+    expect(added).toContainEqual(['SEL-PU-TST-9-E01-01', '["Amani Kigozi"]']);
+    expect(JSON.parse(added.find(([k]) => k === 'PPE-PU-TST-9-E01-01')[1])['Safety helmet']).toBe(1);
+  });
+});
+
+describe('bus Travel Card station memory', () => {
+  it("shows the station's shared staff list on a bus card too", async () => {
+    shared['OPS-B01-01'] = ['Rose Nakato'];
+    render(<TravelCard prefillModel="12m EVS" prefillVin="VIN1" lockedStation="B01-01" role="supervisor" currentUserName="Amani Kigozi" />);
+    expect(await screen.findByText('Rose Nakato')).toBeTruthy();
   });
 });
