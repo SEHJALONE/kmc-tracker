@@ -1736,7 +1736,7 @@ function submitAccessRequest_(payload) {
 
   const id = Utilities.getUuid();
   appendRecords_(sh, ACCESS_REQUESTS_HEADERS, [{
-    id: id, full_name: String(d.fullName).trim(), email: String(d.email).trim().toLowerCase(),
+    id: id, full_name: properName_(String(d.fullName).trim(), username), email: String(d.email).trim().toLowerCase(),
     username: username, department: d.department || "",
     production_lines: JSON.stringify(d.productionLines || []), position: d.position || "",
     password: hashPassword_(String(d.password)),
@@ -1944,7 +1944,7 @@ function updateDynamicUser_(payload, actor) {
       Object.entries(fieldMap).forEach(([key, colName]) => {
         if (d[key] !== undefined && d[key] !== "") {
           const colIdx = headers.indexOf(colName);
-          if (colIdx > -1) sh.getRange(rowNum, colIdx + 1).setValue(d[key]);
+          if (colIdx > -1) sh.getRange(rowNum, colIdx + 1).setValue(key === "fullName" ? properName_(d[key], d.username) : d[key]);
         }
       });
       Object.entries(jsonFieldMap).forEach(([key, colName]) => {
@@ -2062,7 +2062,7 @@ function updateMyProfile_(params) {
     let needsPassword = false;
 
     if (d.fullName !== undefined) {
-      const name = String(d.fullName).replace(/\s+/g, " ").trim();
+      const name = properName_(String(d.fullName).replace(/\s+/g, " ").trim(), s.username);
       if (name.length < 2 || name.length > 80) return response({ status: "error", message: "bad-name" });
       if (name !== cur.fullName) out.full_name = name;
     }
@@ -2339,6 +2339,21 @@ function approvalRecord_(actor, signature) {
 
 // The account a card's free-text name points to: a username, or a full name
 // only one account has. Never a guess between two people.
+// People's names with capital letters: "amani kigozi" and "AMANI KIGOZI" become
+// "Amani Kigozi". Words already in mixed case ("McDonald") are left as typed, and
+// so are mock and test accounts. Same rule as properName in src/utils/names.js.
+const MOCK_NAME_RE_ = /\b(test|tester|demo|mock|dummy|sample|example)\b/i;
+function properName_(name, username) {
+  const raw = String(name == null ? "" : name).replace(/\s+/g, " ").trim();
+  if (!raw || MOCK_NAME_RE_.test(raw) || MOCK_NAME_RE_.test(String(username || ""))) return raw;
+  return raw.split(" ").map(function (w) {
+    if (!/[a-z]/i.test(w)) return w;
+    const lower = w === w.toLowerCase(), upper = w === w.toUpperCase() && /[A-Z].*[A-Z]/.test(w);
+    if (!lower && !upper) return w;
+    return w.toLowerCase().replace(/(^|[-'.])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }).join(" ");
+}
+
 function accountNamed_(name) {
   const want = String(name || "").trim().toLowerCase();
   if (!want) return null;
@@ -2901,12 +2916,15 @@ function jobRuns_(ss, ids) {
   const data = sh.getDataRange().getValues();
   const h = data[0].map(function (x) { return String(x).toLowerCase().trim(); });
   if (h.indexOf("job_order_id") < 0) return [];
+  // Runs on projects tracked unit by unit (job_order_id "PU:<project>") are
+  // always returned: there is no job order row for them.
   return data.slice(1).map(function (r) { return travelTaskRow_(h, r); }).filter(function (t) {
-    return t.id && t.jobOrderId && t.status !== "discarded" && (!ids || ids[t.jobOrderId]);
+    return t.id && t.jobOrderId && t.status !== "discarded" && (!ids || ids[t.jobOrderId] || String(t.jobOrderId).indexOf("PU:") === 0);
   }).map(function (t) {
     return { id: t.id, jobOrderId: t.jobOrderId, status: t.status, owner: t.owner, ownerName: t.ownerName,
       stationCode: t.stationCode, station: t.station, startedAt: t.startedAt, closedAt: t.closedAt, updatedAt: t.updatedAt,
-      designedMin: t.designedMin, activities: t.activities, waste: t.waste, source: t.source, note: t.note };
+      designedMin: t.designedMin, activities: t.activities, waste: t.waste, source: t.source, note: t.note,
+      vin: t.vin, line: t.line, project: t.project };
   });
 }
 

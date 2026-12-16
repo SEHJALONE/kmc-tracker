@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { properName } from '../utils/names';
 import { CATALOG_WRITE_URL } from '../data/catalogConfig';
 import { sessionParam } from '../data/session';
 
@@ -29,8 +30,9 @@ export function useDynamicUsers() {
       const res = await fetch(CATALOG_WRITE_URL, { method: 'POST', body });
       const json = await res.json();
       if (json.status !== 'ok') throw new Error(json.message || 'unknown-error');
-      if (mounted.current) { setUsers(json.users || []); setLoadError(''); }
-      saveCache(json.users || []);
+      const list = (json.users || []).map(u => ({ ...u, fullName: properName(u.fullName, u.username) }));
+      if (mounted.current) { setUsers(list); setLoadError(''); }
+      saveCache(list);
     } catch (e) {
       console.warn('Dynamic users: could not load shared list, using local cache.', e.message);
       if (mounted.current) setLoadError(e.message === 'unauthorized'

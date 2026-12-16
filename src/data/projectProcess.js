@@ -29,8 +29,34 @@ export const PROJECT_IMAGE_BOX = { width: 360, height: 220 };
 const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 const sameCode = (a, b) => clip(a, 40).toUpperCase() === clip(b, 40).toUpperCase();
 
+// A station: its code and name, and for a project tracked unit by unit its
+// standard time in minutes (editable), who does it, and its activities. The
+// extra fields are kept only when set, so older processes read as before.
 export function makeProjectStation(x = {}) {
-  return { code: clip(x.code, 40).toUpperCase(), name: clip(x.name, 120) };
+  const s = { code: clip(x.code, 40).toUpperCase(), name: clip(x.name, 120) };
+  const min = Number(x.minutes);
+  if (x.minutes !== '' && x.minutes != null && Number.isFinite(min) && min > 0) s.minutes = Math.round(Math.min(min, 100000) * 10) / 10;
+  const crew = clip(x.crew, 120);
+  if (crew) s.crew = crew;
+  const acts = (Array.isArray(x.activities) ? x.activities : []).map(a => clip(a, 200)).filter(Boolean).slice(0, 60);
+  if (acts.length) s.activities = acts;
+  return s;
+}
+
+// Unit IDs (a charger's CIN, a cabinet's serial): letters, digits and - _ . /
+export const UNIT_ID_RE = /^[A-Z0-9][A-Z0-9._/-]*$/;
+export const UNITS_MAX = 2000;
+export function makeProjectUnit(x = {}) {
+  const u = { id: clip(typeof x === 'string' ? x : x.id, 40).toUpperCase().replace(/\s+/g, '') };
+  const variant = clip(x.variant, 60), serial = clip(x.serial, 60);
+  if (variant) u.variant = variant;
+  if (serial) u.serial = serial;
+  return u;
+}
+export function cleanUnits(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).map(makeProjectUnit)
+    .filter(u => u.id && UNIT_ID_RE.test(u.id) && !seen.has(u.id) && seen.add(u.id)).slice(0, UNITS_MAX);
 }
 
 // One project's process, tidied. Lines not on the job-order lines are dropped,
@@ -38,14 +64,19 @@ export function makeProjectStation(x = {}) {
 export function cleanProjectProcess(input) {
   const x = input && typeof input === 'object' ? input : {};
   const seen = new Set();
+  // A project tracked unit by unit runs on its own lines (any name); the
+  // others only on the job-order lines.
+  const independent = x.independent === true;
+  const lineName = l => JO_LINES.find(j => j.toLowerCase() === clip(l?.line, 60).toLowerCase()) || (independent ? clip(l?.line, 60) : '');
   const lines = (Array.isArray(x.lines) ? x.lines : []).map(l => ({
-    line: JO_LINES.find(j => j.toLowerCase() === clip(l?.line, 40).toLowerCase()) || '',
+    line: lineName(l),
     stations: (Array.isArray(l?.stations) ? l.stations : []).map(makeProjectStation).filter(s => s.code || s.name),
   })).filter(l => l.line && !seen.has(l.line) && seen.add(l.line));
   const image = typeof x.image === 'string' && /^data:image\/(png|webp|jpeg);base64,/.test(x.image) ? x.image : '';
   return {
     id: clip(x.id, 40).toUpperCase(), name: clip(x.name, 120), client: clip(x.client, 120), description: clip(x.description, 500),
     lines, image, updatedBy: clip(x.updatedBy, 80), updatedAt: clip(x.updatedAt, 40),
+    ...(independent ? { independent: true, unitLabel: clip(x.unitLabel, 30), units: cleanUnits(x.units) } : {}),
   };
 }
 
@@ -77,6 +108,14 @@ export function projectProcessErrors(proc, existing = {}, isNew = false) {
     if (codes.some(c => !c)) errors.push(`${l.line}: every station needs a code.`);
     const dup = codes.filter((c, i) => c && codes.indexOf(c) !== i);
     if (dup.length) errors.push(`${l.line}: ${[...new Set(dup)].join(', ')} is listed twice.`);
+  }
+  if (p.independent) {
+    const raw = (Array.isArray(proc?.units) ? proc.units : []).map(u => makeProjectUnit(u).id).filter(Boolean);
+    const bad = raw.filter(id => !UNIT_ID_RE.test(id));
+    if (bad.length) errors.push(`Unit IDs may use letters, digits and - _ . / only: ${bad.slice(0, 5).join(', ')}.`);
+    const dup = raw.filter((id, i) => raw.indexOf(id) !== i);
+    if (dup.length) errors.push(`Listed twice: ${[...new Set(dup)].slice(0, 5).join(', ')}.`);
+    if (raw.length > UNITS_MAX) errors.push(`At most ${UNITS_MAX} units.`);
   }
   if (proc?.image && !p.image) errors.push('The picture must be a PNG.');
   if (p.image.length > PROJECT_IMAGE_MAX) errors.push('The picture is too big. Use a smaller PNG.');
@@ -110,7 +149,10 @@ export function mergeProjectProcesses(live, local) {
 }
 
 // The register row (saveOtherProjects_) for a process.
-export const registerRow = p => ({ id: p.id, name: p.name, client: p.client || '', description: p.description || '', lines: p.lines.map(l => l.line) });
+// A project on its own lines only has none of the job-order lines: it is not
+// put in the register (isRegistered), so job orders are never filed under it.
+export const registerRow = p => ({ id: p.id, name: p.name, client: p.client || '', description: p.description || '', lines: p.lines.map(l => l.line).filter(l => JO_LINES.includes(l)) });
+export const needsRegister = p => !p.independent || p.lines.some(l => JO_LINES.includes(l.line));
 
 // Fit a picture inside the card box, keeping its shape and never enlarging it.
 export function fitWithin(width, height, box = PROJECT_IMAGE_BOX) {

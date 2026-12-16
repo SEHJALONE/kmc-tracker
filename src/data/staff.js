@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { CATALOG_WRITE_URL } from './catalogConfig';
 import { getSession, onSignIn, sessionParam } from './session';
+import { properName } from '../utils/names';
 
 export const STAFF_NOT_DEPLOYED = 'The staff list is not switched on yet. The system administrator needs to deploy the new Apps Script (Staff file).';
 
@@ -81,7 +82,7 @@ export function suggestName(name, staff = [], { min = 0.85 } = {}) {
 
 // Tidy a name typed on a card: the list's spelling when it is clearly that
 // person, otherwise what was typed (until they are on the list).
-export const tidyName = (name, staff = []) => canonicalName(name, staff) || suggestName(name, staff)?.name || String(name).trim();
+export const tidyName = (name, staff = []) => canonicalName(name, staff) || suggestName(name, staff)?.name || properName(String(name).trim());
 
 // The listed person a filed name belongs to, or null.
 export function personOf(name, staff = []) {

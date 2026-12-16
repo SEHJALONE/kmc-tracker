@@ -393,7 +393,9 @@ export const viewLines = (role, assignedStations, assignedLines) =>
 export const jobLine = job =>job?.line || MACHINE_SHOP_LINE;
 export const isOtherJob = job => job?.kind === 'other';
 export const isActivityJob = job => jobLine(job) !== MACHINE_SHOP_LINE;
-export const isOtherTask = task => /^OP-/.test(String(task?.jobOrderId || ''));
+// Runs with no bus card to fill: other-project job orders (OP-) and projects
+// tracked unit by unit (PU:<project>, see projectUnits.js).
+export const isOtherTask = task => /^(OP-|PU:)/.test(String(task?.jobOrderId || ''));
 // Working on another line: anyone may pick a job-order line that is not their
 // own and run its job orders. Lines shown: that line alone, or their own
 // lines (the default). Lines they may pick: the job-order lines not their own.

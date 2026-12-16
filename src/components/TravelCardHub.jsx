@@ -12,6 +12,7 @@ import MyJobOrders, { myJobLines } from './jobs/MyJobOrders';
 import GlossButton from './ui/GlossButton';
 import LegacyJobRuns from './jobs/LegacyJobRuns';
 import { unseenComments } from './jobs/JobComments';
+import ProjectUnitStart, { unitProjects } from './jobs/ProjectUnitStart';
 
 // What tapping "Travel Card" opens: the two ways to fill a card on top, then the
 // person's own numbers and their open (not yet closed) Start/End tasks.
@@ -126,6 +127,7 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
     if (!catalogLoaded) return;
     const tc = resolveTcCatalog(catalog);
     for (const t of tasks.openTasks) {
+      if (isOtherTask(t)) continue;   // job orders and unit projects keep their own activities
       const next = syncTaskActivities(t, tc.actsFor(t.stationCode, t.busModel));
       if (next) tasks.update(t.id, { activities: next });
     }
@@ -174,6 +176,13 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
   if (view.kind === 'jobs') return (
     <div className="tch"><style>{css}</style>{back}
       <MyJobOrders catalog={catalog} lockedCodes={lockedCodes} canPickLine={canPickLine} openTasks={tasks.openTasks} onLegacy={legacyJobs}
+        onStart={fields => { const t = tasks.start({ ...fields, ownerName: currentUserName || '' }); go({ kind: 'task', id: t.id }); }} />
+    </div>
+  );
+
+  if (view.kind === 'units') return (
+    <div className="tch"><style>{css}</style>{back}
+      <ProjectUnitStart catalog={catalog} runs={jobData.runs} openTasks={tasks.openTasks} onBack={home}
         onStart={fields => { const t = tasks.start({ ...fields, ownerName: currentUserName || '' }); go({ kind: 'task', id: t.id }); }} />
     </div>
   );
@@ -259,6 +268,20 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
           <button className="kmc-btn" onClick={() => legacyJobs('')}>Legacy job order</button>
         </div>
       </div>
+
+      {unitProjects(catalog).length > 0 && (
+        <div className="kmc-panel tch-jobs">
+          <div style={{ flex: 1, minWidth: 240 }}>
+            <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Project work · {unitProjects(catalog).map(p => p.name).join(', ')}</div>
+            <h3>Work on a project unit</h3>
+            <p>Chargers, cabinets and other projects tracked unit by unit, apart from the buses. Pick the unit, the station is picked for you.</p>
+          </div>
+          <div className="tch-steps">
+            <span className="kmc-chip"><span>Running</span><b style={{ background: grad('lime') }}>{tasks.openTasks.filter(t => String(t.jobOrderId || '').startsWith('PU:')).length}</b></span>
+          </div>
+          <button className="kmc-btn primary" onClick={() => go({ kind: 'units' })}>Start unit work</button>
+        </div>
+      )}
 
       <div className="tch-stats">
         <StatTile label="Open tasks" value={stats.open} tone={stats.overdue ? 'red' : 'amber'} valueColor={stats.overdue ? 'var(--c-red)' : undefined}

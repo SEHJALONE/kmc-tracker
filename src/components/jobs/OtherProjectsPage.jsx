@@ -8,6 +8,7 @@ import { firstLoad } from '../../data/jobOrders';
 import { normalizeProjectProcesses } from '../../data/projectProcess';
 import ProjectProcessEditor from './ProjectProcessEditor';
 import ProjectTracker, { ProjectCard } from './ProjectBoard';
+import ProjectDashboard from './ProjectDashboard';
 import OtherJobSetup from './OtherJobSetup';
 import JobTracker from './JobTracker';
 import LegacyJobRuns from './LegacyJobRuns';
@@ -16,7 +17,10 @@ import { CutListsTab, DeletedJobs } from './JobOrdersPage';
 import TabBar, { TabStage } from '../ui/TabBar';
 
 // Other Projects: work that is not a bus, on the Machine Shop, Paint Shop and
-// Parts Making lines.
+// Parts Making lines, and projects tracked unit by unit on lines of their own
+// (chargers, cabinets).
+//   Dashboard    every project's progress, then one project in detail: each
+//                unit ID, running clocks, station times against the standard
 //   Job orders   set up per project and line: a cut list (Machine Shop) or a
 //                list of activities (Paint Shop, Parts Making); comment, close,
 //                delete with a reason
@@ -28,6 +32,7 @@ import TabBar, { TabStage } from '../ui/TabBar';
 //   Legacy       old jobs filled in after the fact
 
 const TABS = [
+  { id: 'Dashboard', label: 'Dashboard', short: 'Dash', icon: 'dashboard' },
   { id: 'Job orders', label: 'Job orders', short: 'Orders', icon: 'orders' },
   { id: 'Tracker', label: 'Tracker', icon: 'tracker' },
   { id: 'Projects', label: 'Projects', icon: 'folder' },
@@ -270,7 +275,7 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: '20px 16px 60px', color: 'var(--text-primary)' }}>
       <button className="kmc-btn" onClick={onBack} style={{ marginBottom: 16 }}>← Home</button>
-      <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Machine Shop · Paint Shop · Parts Making</div>
+      <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Chargers, cabinets and other non-bus work</div>
       <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24, letterSpacing: '-0.01em', margin: '2px 0 14px', color: 'var(--text-heading)' }}>Other projects</h1>
       {!manage.length && !firstLoad(jobData) && (
         <div className="kmc-panel" style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12 }}>
@@ -281,6 +286,7 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       {jobData.error && <div style={{ fontSize: 13, color: 'var(--accent-text)', marginBottom: 12 }}>{jobData.error}</div>}
       <TabBar tabs={TABS} value={tab} onChange={setTab} label="Other project sections" />
       <TabStage tabKey={tab} index={TABS.findIndex(t => t.id === tab)}>
+      {tab === 'Dashboard' && <ProjectDashboard processes={processes} register={jobData.otherProjects || []} jobData={jobData} />}
       {tab === 'Job orders' && <JobsTab jobData={jobData} />}
       {tab === 'Tracker' && (
         <div style={{ display: 'grid', gap: 18, gridTemplateColumns: 'minmax(0, 1fr)' }}>

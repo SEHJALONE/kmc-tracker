@@ -3,7 +3,9 @@ import ThemeSwitch from './ThemeSwitch';
 // The frame every module page sits in: themed background (bus photo under a
 // legibility overlay), sticky header with Back, logo, title and the light/dark
 // selector, and a centred content column.
-export default function PageShell({ title, subtitle, onBack, backLabel = 'Home', theme, onToggleTheme, actions = null, children, wide = false }) {
+export default function PageShell({ title, subtitle, onBack, backLabel = 'Home', theme, onToggleTheme, actions = null, children, wide = false, embedded = false }) {
+  // Inside another page's tab: no header of its own.
+  if (embedded) return <div>{actions && <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginBottom: 10 }}>{actions}</div>}{children}</div>;
   return (
     <div className="kmc-page">
       <header className="kmc-head">

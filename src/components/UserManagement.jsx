@@ -42,7 +42,7 @@ const SAVE_ERRORS = {
 };
 
 // `role` is the signed-in admin's role: only a system admin may rename accounts.
-export default function UserManagement({ onBack, onToggleTheme = null, theme = 'dark', role = '', initialUsername = null }) {
+export default function UserManagement({ onBack, onToggleTheme = null, theme = 'dark', role = '', initialUsername = null, embedded = false, onOpenStaff = null, onOpenPerformance = null }) {
   const canRename = role === 'systemadmin';
   const departments = useDepartments();
   const isDark = theme === 'dark';
@@ -213,8 +213,9 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
   const userLineStations = edit?.stationLine ? userLineStationsFor(stationsByLine, edit.stationLine) : [];
 
   return (
-    <div style={{ minHeight: '100vh', background: bg, fontFamily: fm, color: text, padding: 'clamp(20px,4vw,36px) clamp(14px,4vw,32px)', maxWidth: 1000, margin: '0 auto' }}>
+    <div style={embedded ? { fontFamily: fm, color: text } : { minHeight: '100vh', background: bg, fontFamily: fm, color: text, padding: 'clamp(20px,4vw,36px) clamp(14px,4vw,32px)', maxWidth: 1000, margin: '0 auto' }}>
 
+      {!embedded && (<>
       {/* Banner */}
       <div style={{
         width: '100%', maxWidth: '100%', height: 150, borderRadius: 20, overflow: 'hidden', boxShadow: 'var(--panel-shadow)',
@@ -235,6 +236,7 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
           </div>
         </div>
       </div>
+      </>)}
 
       {loadError && (
         <div role="alert" className="kmc-panel" style={{ marginBottom: 16, padding: '14px 16px', borderLeft: '4px solid var(--c-red)', fontSize: 13, lineHeight: 1.55 }}>
@@ -328,6 +330,12 @@ export default function UserManagement({ onBack, onToggleTheme = null, theme = '
                 <div style={{ fontSize: 13, color: dim, marginTop: 2 }}>{selected.position} · {selected.department}{selected.productionLines?.length ? ` / ${selected.productionLines.join(', ')}` : selected.productionLine ? ` / ${selected.productionLine}` : ''}</div>
               </div>
             </div>
+            {(onOpenStaff || onOpenPerformance) && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                {onOpenStaff && <button type="button" className="kmc-btn" onClick={() => onOpenStaff(selected)}>On the staff list</button>}
+                {onOpenPerformance && <button type="button" className="kmc-btn" onClick={() => onOpenPerformance(selected)}>Performance</button>}
+              </div>
+            )}
           </div>
 
           {/* Edit form */}

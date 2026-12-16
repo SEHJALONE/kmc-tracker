@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { properName } from '../utils/names';
 import { sendViaAppsScript } from '../data/mailer';
 import { DEFAULT_CUT_LISTS, DEFAULT_MATERIALS, makeItem, makeActivity } from '../data/jobOrders';
 
@@ -27,7 +28,7 @@ function shape(r) {
     deletedJobs: all.filter(j => j.status === 'deleted'),
     otherProjects: Array.isArray(r.otherProjects) ? r.otherProjects : [],
     // Machine runs on these job orders (tracker, edit lock). Empty before the script redeploy.
-    runs: Array.isArray(r.runs) ? r.runs : [],
+    runs: Array.isArray(r.runs) ? r.runs.map(x => ({ ...x, ownerName: properName(x.ownerName, x.owner) })) : [],
     cutLists,
     materials: Array.isArray(r.settings?.materials) && r.settings.materials.length ? r.settings.materials : DEFAULT_MATERIALS,
     specMachines: r.settings?.specMachines || {},

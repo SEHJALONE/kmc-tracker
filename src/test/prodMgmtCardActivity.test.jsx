@@ -43,11 +43,13 @@ describe('Card Activity for Production Management', () => {
 const { default: HomeScreen } = await import('../components/HomeScreen');
 
 describe('home screen for Production Management', () => {
-  it('shows DPN Scoreboard, Shop Floor and Card Activity, not Travel Card', () => {
+  it('shows DPN Scoreboard and Production Control (clocks, cards and reviews), not Travel Card', () => {
     const go = () => {};
     render(<HomeScreen role="prodmgmt" isProdMgmt userName="P. Main" onSelectScoreboard={go} onSelectPendingReviews={go}
       onSelectShopFloor={go} onSelectTravelCard={go} onSelectMaintenance={go} theme="dark" />);
-    for (const name of ['DPN Scoreboard', 'Shop Floor', 'Card Activity']) expect(screen.getByText(name)).toBeInTheDocument();
+    for (const name of ['DPN Scoreboard', 'Production Control']) expect(screen.getByText(name)).toBeInTheDocument();
+    expect(screen.queryByText('Shop Floor')).toBeNull();
+    expect(screen.queryByText('Card Activity')).toBeNull();
     expect(screen.queryByText('Travel Card')).toBeNull();
     expect(screen.queryByText('Access Requests')).toBeNull();
   });

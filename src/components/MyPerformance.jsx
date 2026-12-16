@@ -54,13 +54,13 @@ export function performanceOf(cards, spellings, { since = null } = {}) {
   };
 }
 
-export default function MyPerformance({ onBack, theme, onToggleTheme, role = '', username = '', fullName = '' }) {
+export default function MyPerformance({ onBack, theme, onToggleTheme, role = '', username = '', fullName = '', embedded = false, initialWho = '' }) {
   const { staff, loading: staffLoading, error: staffError } = useStaff();
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [period, setPeriod] = useState('90');
-  const [who, setWho] = useState('');   // a listed name, or "text:<name on cards>"
+  const [who, setWho] = useState(initialWho);   // a listed name, or "text:<name on cards>"
   const everyone = SEES_EVERYONE.includes(role);
 
   useEffect(() => {
@@ -98,7 +98,7 @@ export default function MyPerformance({ onBack, theme, onToggleTheme, role = '',
   const shownName = person?.name || plainName || fullName || username;
 
   return (
-    <PageShell title="Performance" subtitle="Stations worked, from the Travel Cards" onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} wide>
+    <PageShell title="Performance" subtitle="Stations worked, from the Travel Cards" onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} wide embedded={embedded}>
       <div className="staff-page">
         <section className="kmc-panel staff-section">
           <div className="staff-row-actions">

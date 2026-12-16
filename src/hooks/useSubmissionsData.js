@@ -1,4 +1,5 @@
 import { recomputeActual } from '../utils/workTime';
+import { properName } from '../utils/names';
 import { isTestVin } from '../utils/testData';
 import { useState, useEffect, useCallback } from 'react';
 import { sessionParam, getSession, onSignIn } from '../data/session';
@@ -182,7 +183,7 @@ export async function fetchSubmissions({ withDowntime = false } = {}) {
   opCsv.rows.forEach(r => {
     const id = col(opCsv.headers, r, 'record_id');
     if (!id) return;
-    const name = col(opCsv.headers, r, 'operator_name');
+    const name = properName(col(opCsv.headers, r, 'operator_name'));
     (operatorsById[id] ||= []).push(name);
   });
 
@@ -224,13 +225,13 @@ export async function fetchSubmissions({ withDowntime = false } = {}) {
       hasOverrun: col(subCsv.headers, r, 'has_overrun') === 'YES',
       ohsIssue: col(subCsv.headers, r, 'ohs_issue') || null,
       wasteGenerated: col(subCsv.headers, r, 'waste_generated'),
-      reviewer: col(subCsv.headers, r, 'reviewer') || null,
+      reviewer: properName(col(subCsv.headers, r, 'reviewer')) || null,
       approvalStatus: col(subCsv.headers, r, 'approval_status') || 'pending_review',
       reviewDate: col(subCsv.headers, r, 'review_date') || null,
       reviewComments: col(subCsv.headers, r, 'review_comments') || null,
       generalComments: col(subCsv.headers, r, 'general_comments') || null,
       unexpectedDelay,
-      submittedBy: col(subCsv.headers, r, 'submitted_by') || null,
+      submittedBy: properName(col(subCsv.headers, r, 'submitted_by')) || null,
       activityStatuses: activitiesById[id]?.statuses || {},
       addedActivities: activitiesById[id]?.added || [],
       activityTimes: activitiesById[id]?.times || {},

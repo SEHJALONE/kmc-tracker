@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { properName } from '../utils/names';
 import { sendViaAppsScript } from '../data/mailer';
 import { LINES, sameStationCode, stationLineOf, lookupStation } from '../data/stations';
 import { TaskRunning, TASK_RUNNER_CSS, fmtClock, fmtTime, useNow } from './TaskRunner';
 import StationReports from './StationReports';
 import TabBar, { TabStage } from './ui/TabBar';
+import { isUnitRun } from '../data/projectUnits';
 
 // Supervisors, managers, directors and admins: who is working where, right now.
 // Every open Start/End task in the shops you look after, line by line, each
@@ -28,6 +30,10 @@ export function scopeFor(role, assignedStations, assignedLines) {
 }
 export function inScope(task, scope) {
   if (!scope) return true;
+  // Projects tracked unit by unit run on lines of their own, apart from the
+  // buses: their station codes may repeat bus codes, so they never count as a
+  // bus station's work.
+  if (isUnitRun(task)) return false;
   if (scope.stations) return scope.stations.some(c => sameStationCode(c, task.stationCode));
   return scope.lines.includes(stationLineOf(task.stationCode));
 }
@@ -60,28 +66,29 @@ const SHOP_TABS = [
   { id: 'reports', label: 'Station reports', short: 'Reports', icon: 'report' },
 ];
 
-export default function ShopFloor({ role, assignedStations, assignedLines, onBack, catalog = null }) {
+export default function ShopFloor({ role, assignedStations, assignedLines, onBack, catalog = null, embedded = false, section = null }) {
   const [tasks, setTasks] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [stamp, setStamp] = useState(null);
   const [all, setAll] = useState(false);
   const [watching, setWatching] = useState(null);
-  const [tab, setTab] = useState('live');
+  const [tab, setTab] = useState(section || 'live');
   const now = useNow(1000);
   const scope = useMemo(() => scopeFor(role, assignedStations, assignedLines), [role, assignedStations, assignedLines]);
   const keep = useCallback(code => all || inScope({ stationCode: code }, scope), [all, scope]);
 
   const load = useCallback(async () => {
-    try { const r = await sendViaAppsScript('listShopTasks', {}); setTasks(r.tasks || []); setError(''); setStamp(new Date()); }
+    try { const r = await sendViaAppsScript('listShopTasks', {}); setTasks((r.tasks || []).map(t => ({ ...t, ownerName: properName(t.ownerName, t.owner) }))); setError(''); setStamp(new Date()); }
     catch (e) { setError(e.message === 'not-a-supervisor' ? 'This page is for supervisors, managers, directors and admins.' : e.message); }
     setLoading(false);
   }, []);
   useEffect(() => {
+    if (section === 'reports') return undefined;   // station reports load their own data
     load();
     const id = setInterval(() => { if (document.visibilityState === 'visible') load(); }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, section]);
 
   const shown = tasks.filter(t => all || inScope(t, scope));
   const open = shown.filter(t => t.status === 'open');
@@ -98,7 +105,7 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
   // Lines in tracker order, stations by their order on the line.
   const byLine = new Map();
   for (const t of open) {
-    const lineId = stationLineOf(t.stationCode) || `?${t.line}`;
+    const lineId = isUnitRun(t) ? `?${t.line}` : stationLineOf(t.stationCode) || `?${t.line}`;
     if (!byLine.has(lineId)) byLine.set(lineId, new Map());
     const st = byLine.get(lineId);
     if (!st.has(t.stationCode)) st.set(t.stationCode, []);
@@ -107,7 +114,7 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
   const lineOrder = [...LINES.map(l => l.id), ...[...byLine.keys()].filter(k => !LINES.some(l => l.id === k))];
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', padding: '20px 16px 60px', color: 'var(--text-primary)' }}>
+    <div style={embedded ? { color: 'var(--text-primary)' } : { maxWidth: 1200, margin: '0 auto', padding: '20px 16px 60px', color: 'var(--text-primary)' }}>
       <style>{`
         .sf-line { padding: 14px 16px; margin-bottom: 14px; }
         .sf-stations { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
@@ -128,10 +135,12 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
         .sf-vin, .sf-acts { font-size: 10px; color: var(--text-muted); font-family: inherit; }
         @keyframes tr-pulse { 50% { opacity: .35; } }
       `}</style>
+      {!embedded && <>
       <button className="kmc-btn" onClick={onBack} style={{ marginBottom: 16 }}>← Home</button>
       <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Supervision</div>
       <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24, letterSpacing: '-0.01em', margin: '2px 0 6px', color: 'var(--text-heading)' }}>Shop floor</h1>
       <TabBar tabs={SHOP_TABS} value={tab} onChange={setTab} label="Shop floor sections" />
+      </>}
       {scope && <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 12px' }}><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Show every shop</label>}
       <TabStage tabKey={tab} index={SHOP_TABS.findIndex(t => t.id === tab)}>
       {tab === 'reports' && <StationReports keep={keep} />}
@@ -162,7 +171,7 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
               {stations.map(([code, ts]) => (
                 <div key={code} className="sf-station">
                   <div className="sf-code">{code}</div>
-                  <div className="sf-name">{lookupStation(code)?.name || ts[0].station.replace(/^[^:]+:\s*/, '')}</div>
+                  <div className="sf-name">{(!isUnitRun(ts[0]) && lookupStation(code)?.name) || ts[0].station.replace(/^[^:]+:\s*/, '')}</div>
                   <div className="sf-buses">{ts.map(t => <BusBadge key={t.id} task={t} now={now} onOpen={() => setWatching(t.id)} />)}</div>
                 </div>
               ))}

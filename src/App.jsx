@@ -25,7 +25,7 @@ import { useHandoverData } from './hooks/useHandoverData';
 import Scoreboard from './components/Scoreboard';
 import PendingReviews from './components/PendingReviews';
 import AccessRequests from './components/AccessRequests';
-import UserManagement from './components/UserManagement';
+import UserManagementHub from './components/UserManagementHub';
 import DailyFleetLog from './components/DailyFleetLog';
 import CostEstimation from './components/CostEstimation';
 import MySubmissions from './components/MySubmissions';
@@ -34,7 +34,8 @@ import { cachedProfile, clearProfileCache } from './data/profile';
 import TypeApprovals from './components/TypeApprovals';
 import JobOrdersPage from './components/jobs/JobOrdersPage';
 import OtherProjectsPage from './components/jobs/OtherProjectsPage';
-import ShopFloor from './components/ShopFloor';
+import ProductionControl from './components/ProductionControl';
+import { properName } from './utils/names';
 import { isMachineShopLead, seesAllJobLines, viewLines, mayWorkOtherLines } from './data/jobOrders';
 import { canReviewCards, isProdMgmt } from './data/roles';
 import { useSubmissionsData } from './hooks/useSubmissionsData';
@@ -288,7 +289,8 @@ export default function App() {
   }, [filteredRows, filters.line, filters.station, filters.status]);
 
   // Current user info (set by Login from dynamic user record, and by Settings)
-  const currentUserName  = localStorage.getItem('kmc_user_fullname') || null;
+  // Capital letters, as every name is shown (mock and test accounts excepted).
+  const currentUserName  = properName(localStorage.getItem('kmc_user_fullname') || '', localStorage.getItem('kmc_username') || '') || null;
   const [, refreshProfile] = useState(0);   // re-read name/photo after Settings saves
   const myPhoto = cachedProfile().photo;
 
@@ -328,6 +330,10 @@ export default function App() {
   // Shop floor: everyone who supervises, and Production Management.
   const hasShopFloor = prodMgmt || ['supervisor', 'manager', 'director', 'systemadmin', 'useradmin'].includes(role);
   const canManageStaff = role === 'systemadmin' || role === 'useradmin';
+  // Cards and reviews (formerly Card Activity): the people who review Travel Cards.
+  const reviewsCards = prodMgmt || ['supervisor', 'manager', 'systemadmin'].includes(role);
+  // Production Control: running clocks, cards and reviews, station reports in one place.
+  const hasProductionControl = hasShopFloor || reviewsCards;
 
   // Belt-and-braces: bounce back home if tracker access is off, even if
   // `mode` somehow got set to 'tracker' some other way (e.g. stale state).
@@ -338,8 +344,8 @@ export default function App() {
   useEffect(() => {
     if (mode === 'cost-estimation' && !hasCeeAccess) setMode('home');
     if (mode === 'type-approvals' && !hasTypeApproval) setMode('home');
-    if (mode === 'shop-floor' && !hasShopFloor) setMode('home');
-  }, [mode, hasCeeAccess, hasTypeApproval, hasShopFloor]);
+    if (mode === 'shop-floor' && !hasProductionControl) setMode('home');
+  }, [mode, hasCeeAccess, hasTypeApproval, hasProductionControl]);
 
   const handleLogout = () => {
     clearSession();
@@ -398,7 +404,7 @@ export default function App() {
       onSelectMySubmissions={() => setMode('my-submissions')}
       onSelectTypeApprovals={hasTypeApproval ? () => setMode('type-approvals') : null}
       onSelectJobOrders={hasJobOrders ? () => setMode('job-orders') : null}
-      onSelectShopFloor={hasShopFloor ? () => setMode('shop-floor') : null}
+      onSelectShopFloor={hasProductionControl ? () => setMode('shop-floor') : null}
       isProdMgmt={prodMgmt}
       onSelectDrawings={canManageDrawings(role, roles) ? () => setMode('drawings') : null}
       onSelectMaintenance={() => setMode('maintenance')}
@@ -438,6 +444,10 @@ export default function App() {
   );
 
   // Everyone can ask for a repair; the other tabs depend on the maintenance roles.
+  if (mode === 'staff-list' && role === 'systemadmin') return (
+    <UserManagementHub theme={theme} onToggleTheme={toggleTheme} role={role} username={username} fullName={currentUserName || ''} initialTab="staff" onBack={() => setMode('home')} />
+  );
+
   if (mode === 'staff-list' && canManageStaff) return (
     <Suspense fallback={<p style={{ padding: 24 }}>Loading staff list…</p>}>
       <StaffDirectory onBack={() => setMode('home')} theme={theme} onToggleTheme={toggleTheme} />
@@ -456,12 +466,19 @@ export default function App() {
     </Suspense>
   );
 
-  if (mode === 'shop-floor') return (
-    <ShopFloor role={prodMgmt && !canReviewCards(role) ? 'prodmgmt' : role} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalogLoaded ? catalog : null} onBack={() => setMode('home')} />
+  // Shop Floor and Card Activity are one page now: Production Control.
+  if ((mode === 'shop-floor' || mode === 'pending-reviews') && hasProductionControl) return (
+    <ProductionControl theme={theme} onToggleTheme={toggleTheme} role={role} isProdMgmt={prodMgmt} canReview={reviewsCards}
+      shopRole={prodMgmt && !canReviewCards(role) ? 'prodmgmt' : role} assignedStations={assignedStations} assignedLines={assignedLines}
+      currentUserName={currentUserName} catalog={catalogLoaded ? catalog : null} initialTab={mode === 'pending-reviews' ? 'cards' : 'live'}
+      onBack={() => setMode('home')} />
   );
 
+  // System admin: access requests, staff list and performance are tabs of User Management.
   if (mode === 'access-requests') return (
-    <AccessRequests theme={theme} onToggleTheme={toggleTheme} role={role} onBack={() => setMode('home')} />
+    role === 'systemadmin'
+      ? <UserManagementHub theme={theme} onToggleTheme={toggleTheme} role={role} username={username} fullName={currentUserName || ''} initialTab="requests" onBack={() => setMode('home')} />
+      : <AccessRequests theme={theme} onToggleTheme={toggleTheme} role={role} onBack={() => setMode('home')} />
   );
 
   if (mode === 'cost-estimation') return (
@@ -469,7 +486,8 @@ export default function App() {
   );
 
   if (mode === 'user-management') return (
-    <UserManagement theme={theme} onToggleTheme={toggleTheme} role={role} initialUsername={manageUser} onBack={() => { setManageUser(null); setMode('home'); }} />
+    <UserManagementHub theme={theme} onToggleTheme={toggleTheme} role={role} username={username} fullName={currentUserName || ''}
+      initialUsername={manageUser} onBack={() => { setManageUser(null); setMode('home'); }} />
   );
 
   if (mode === 'daily-fleet-log') return (

@@ -35,7 +35,7 @@ function userLineStationsFor(stationsByLine, lineId) {
   return stationsByLine[lineId] || [];
 }
 
-export default function AccessRequests({ onBack, onToggleTheme = null, theme = 'dark' }) {
+export default function AccessRequests({ onBack, onToggleTheme = null, theme = 'dark', embedded = false, onOpenUser = null }) {
   const isDark = theme === 'dark';
   const bg     = 'transparent';
   const card   = 'var(--bg-card)';
@@ -212,8 +212,9 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
   const userLineStations = form.stationLine ? userLineStationsFor(stationsByLine, form.stationLine) : [];
 
   return (
-    <div style={{ minHeight: '100vh', background: bg, fontFamily: fm, color: text, padding: 'clamp(20px,4vw,36px) clamp(14px,4vw,32px)', maxWidth: 1000, margin: '0 auto' }}>
+    <div style={embedded ? { fontFamily: fm, color: text } : { minHeight: '100vh', background: bg, fontFamily: fm, color: text, padding: 'clamp(20px,4vw,36px) clamp(14px,4vw,32px)', maxWidth: 1000, margin: '0 auto' }}>
 
+      {!embedded && (<>
       {/* Banner */}
       <div style={{
         width: '100%', maxWidth: '100%', height: 150, borderRadius: 20, overflow: 'hidden', boxShadow: 'var(--panel-shadow)',
@@ -234,6 +235,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
           </div>
         </div>
       </div>
+      </>)}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 22 }}>
         <StatTile label="Waiting for you" value={pending.length} tone="amber" sub="requests to review" />
@@ -331,6 +333,7 @@ export default function AccessRequests({ onBack, onToggleTheme = null, theme = '
                 <div style={{ fontSize: 16, fontWeight: 800 }}>{selected.fullName}</div>
                 <div style={{ fontSize: 13, color: muted }}>{selected.position} · {selected.department}{selected.productionLines?.length ? ` / ${selected.productionLines.join(', ')}` : selected.productionLine ? ` / ${selected.productionLine}` : ''}</div>
               </div>
+              {onOpenUser && selected.status === 'approved' && <button type="button" className="kmc-btn" style={{ marginLeft: 'auto' }} onClick={() => onOpenUser(selected.username)}>Open the account</button>}
             </div>
             {[
               ['Email',              selected.email],

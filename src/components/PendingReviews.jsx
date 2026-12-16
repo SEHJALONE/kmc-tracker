@@ -74,7 +74,7 @@ const PAGE = 40;
 const searchText = r => [r.vin, r.stationCode, r.station, r.project, r.busModel, r.line, r.submittedBy, r.reviewer, ...(r.operators || [])].join(' ').toLowerCase();
 const newestFirst = (a, b) => String(b.timestamp).localeCompare(String(a.timestamp));
 
-export default function PendingReviews({ onBack, onToggleTheme = null, theme = 'dark', role = 'supervisor', isProdMgmt = false, assignedStations = null, assignedLines = null, currentUserName = null, catalog = null }) {
+export default function PendingReviews({ onBack, onToggleTheme = null, theme = 'dark', role = 'supervisor', isProdMgmt = false, assignedStations = null, assignedLines = null, currentUserName = null, catalog = null, embedded = false }) {
   const isDark = theme === 'dark';
   const bg      = 'transparent';
   const card    = 'var(--bg-card)';
@@ -248,9 +248,10 @@ Correct it with Edit details before approving, or send the card back.`); return;
   const inp = { width: '100%', fontSize: 13, padding: '8px 10px', border: `1px solid ${inpBor}`, borderRadius: 4, background: inpBg, color: text, outline: 'none', boxSizing: 'border-box', fontFamily: fm, colorScheme: isDark ? 'dark' : 'light' };
 
   return (
-    <div style={{ minHeight: '100vh', background: bg, fontFamily: fm, color: text, padding: 'clamp(20px,4vw,36px) clamp(14px,4vw,32px)', maxWidth: 1000, margin: '0 auto' }}>
+    <div style={embedded ? { fontFamily: fm, color: text } : { minHeight: '100vh', background: bg, fontFamily: fm, color: text, padding: 'clamp(20px,4vw,36px) clamp(14px,4vw,32px)', maxWidth: 1000, margin: '0 auto' }}>
       <style>{`@keyframes prSpin { to { transform: rotate(360deg); } }`}</style>
 
+      {!embedded && (<>
       {/* Banner image */}
       <div style={{
         width: '100%', maxWidth: '100%', height: 150, borderRadius: 20, overflow: 'hidden', boxShadow: 'var(--panel-shadow)',
@@ -271,6 +272,7 @@ Correct it with Edit details before approving, or send the card back.`); return;
           </div>
         </div>
       </div>
+      </>)}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 22 }}>
         <StatTile label="Submitted" value={scoped.length} tone="teal" sub="travel cards in your scope" />

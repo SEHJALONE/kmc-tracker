@@ -71,7 +71,7 @@ export function unknownCardNames(cards, staff) {
     .sort((a, b) => b.cards - a.cards || a.name.localeCompare(b.name));
 }
 
-export default function StaffDirectory({ onBack, theme, onToggleTheme }) {
+export default function StaffDirectory({ onBack, theme, onToggleTheme, embedded = false, onOpenUser = null, onOpenPerformance = null, initialQuery = '' }) {
   const [staff, setStaff] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [cards, setCards] = useState([]);
@@ -80,7 +80,7 @@ export default function StaffDirectory({ onBack, theme, onToggleTheme }) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const [upload, setUpload] = useState(null);   // rows read from a file, not yet saved
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [fixes, setFixes] = useState(null);     // dry run of the spelling fix
 
   useEffect(() => {
@@ -150,7 +150,7 @@ export default function StaffDirectory({ onBack, theme, onToggleTheme }) {
   };
 
   return (
-    <PageShell title="Staff List" subtitle="Names for Travel Cards, linked to accounts" onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} wide>
+    <PageShell title="Staff List" subtitle="Names for Travel Cards, linked to accounts" onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} wide embedded={embedded}>
       <div className="staff-page">
         {error && <div className="kmc-panel staff-msg bad" role="alert">{error}</div>}
         {notice && <div className="kmc-panel staff-msg" role="status">{notice} <button type="button" className="kmc-btn sm ghost" onClick={() => setNotice('')}>OK</button></div>}
@@ -239,7 +239,7 @@ export default function StaffDirectory({ onBack, theme, onToggleTheme }) {
             <table className="staff-table">
               <thead><tr><th>Name</th><th>Department</th><th>Account</th><th>Other spellings</th><th /></tr></thead>
               <tbody>{shown.map(p => (
-                <PersonRow key={p.name} person={p} accounts={accounts} busy={!!busy}
+                <PersonRow key={p.name} person={p} accounts={accounts} busy={!!busy} onOpenUser={onOpenUser} onOpenPerformance={onOpenPerformance}
                   onAccount={username => savePerson(p, { username }, username ? `${p.name} is linked to ${username}.` : `${p.name} is no longer linked.`)}
                   onAliases={aliases => savePerson(p, { aliases })}
                   onRemove={() => window.confirm(`Remove ${p.name} from the staff list?`) && save({ staff: [], remove: [p.name] }, `${p.name} was removed.`)} />
@@ -272,7 +272,7 @@ function UnknownRow({ item, staff, busy, onLink }) {
   );
 }
 
-function PersonRow({ person, accounts, busy, onAccount, onAliases, onRemove }) {
+function PersonRow({ person, accounts, busy, onAccount, onAliases, onRemove, onOpenUser = null, onOpenPerformance = null }) {
   const [alias, setAlias] = useState('');
   const auto = person.linked === 'auto';
   const sorted = useMemo(() => [...accounts].sort((a, b) => (a.fullName || a.username).localeCompare(b.fullName || b.username)), [accounts]);
@@ -303,7 +303,13 @@ function PersonRow({ person, accounts, busy, onAccount, onAliases, onRemove }) {
             onKeyDown={e => e.key === 'Enter' && add()} aria-label={`Add a spelling for ${person.name}`} />
         </div>
       </td>
-      <td><button type="button" className="kmc-btn sm ghost danger" disabled={busy} onClick={onRemove}>Remove</button></td>
+      <td>
+        <div className="staff-row-actions" style={{ flexWrap: 'nowrap' }}>
+          {onOpenUser && person.username && <button type="button" className="kmc-btn sm" onClick={() => onOpenUser(person.username)}>Account</button>}
+          {onOpenPerformance && <button type="button" className="kmc-btn sm" onClick={() => onOpenPerformance(person.name)}>Performance</button>}
+          <button type="button" className="kmc-btn sm ghost danger" disabled={busy} onClick={onRemove}>Remove</button>
+        </div>
+      </td>
     </tr>
   );
 }
