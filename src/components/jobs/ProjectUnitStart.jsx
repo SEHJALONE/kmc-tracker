@@ -8,7 +8,7 @@ import GlossButton from '../ui/GlossButton';
 // CIN, a cabinet by its serial). Pick the project, the unit and the station
 // (the next one not done is chosen for you); the standard time is filled in
 // from the process and may be changed. The run is an ordinary Start/End task;
-// Close opens the project card (UnitCard), which goes for approval.
+// Close opens the Travel Card in its project-unit mode, which goes for approval.
 
 const label = { display: 'block', fontSize: 10, fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 };
 const inp = { width: '100%', padding: '9px 11px', borderRadius: 10, border: '1px solid var(--input-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', fontFamily: 'inherit' };

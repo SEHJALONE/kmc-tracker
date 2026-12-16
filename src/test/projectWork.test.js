@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { workAccess, cardInWorkScope } from '../data/projectAccess';
 import { runsWithCards, unitCardProject, unitCardProjectId, unitCardLabel, isUnitCardProject, projectUnitsSummary } from '../data/projectUnits';
 import { registerRow, cleanProjectProcess } from '../data/projectProcess';
-import { unitCardProblem, unitCardTimes } from '../components/jobs/UnitCard';
 
 const proc = cleanProjectProcess({
   id: 'TST-9', name: 'Test Cabinets', kra: '9. Test Area', independent: true, unitLabel: 'Serial',
@@ -41,18 +40,6 @@ describe('project unit cards', () => {
     expect(all).toHaveLength(1);
     const sum = projectUnitsSummary(proc, all, new Date('2026-12-15T10:00:00').getTime());
     expect(sum.units.find(u => u.id === 'CAB1').done).toBe(1);
-  });
-  it('checks each stage before moving on', () => {
-    const st = { code: 'E01-01', line: 'Cabinet Line' };
-    const base = { proc, unitId: 'CAB1', station: st, operators: ['Amani Kigozi'], clockIn: '2026-12-14T08:00:00.000Z', clockOut: '2026-12-14T08:30:00.000Z',
-      times: { actual: 30 }, acts: [{ name: 'Frame', status: 'complete' }], hasDowntime: false, causes: [], corrective: '' };
-    expect(unitCardProblem('identity', base)).toBe('');
-    expect(unitCardProblem('identity', { ...base, operators: [] })).toMatch(/who did the work/);
-    expect(unitCardProblem('activities', { ...base, acts: [{ name: 'Frame', status: '' }] })).toMatch(/status/);
-    expect(unitCardProblem('activities', { ...base, clockOut: '' })).toMatch(/clock in/);
-    expect(unitCardProblem('downtime', { ...base, hasDowntime: true })).toMatch(/root cause/);
-    expect(unitCardProblem('signoff', { ...base, approver: true, reviewer: 'Juma Okello', appStatus: '' })).toMatch(/approval status/);
-    expect(unitCardTimes('', '').actual).toBe(0);
   });
 });
 

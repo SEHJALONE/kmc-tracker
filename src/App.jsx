@@ -442,7 +442,7 @@ export default function App() {
   );
 
   if (mode === 'other-projects') return (
-    <OtherProjectsPage catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog} currentUserName={currentUserName || ''} onBack={() => setMode('home')}
+    <OtherProjectsPage catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog} currentUserName={currentUserName || ''} onBack={() => setMode('home')} role={role} theme={theme}
       canApprove={canReviewCards(role) && work.projects} leadsProjects={work.projects && ['supervisor', 'manager', 'director'].includes(role)} />
   );
 
@@ -631,9 +631,11 @@ export default function App() {
           onEditSubmit={saveSubmissionEdit}
           initialView={editingSubmission && isUnitCardProject(editingSubmission.project) ? 'unit-edit' : editingSubmission || tcPrefill ? 'legacy' : tcView || 'home'}
           onHome={() => { setTcPrefill(null); setEditingSubmission(null); setTcView(''); }}
-          renderLegacy={({ taskPrefill = null, onCardSubmitted = null, onExit = null, onLegacyJobs = null } = {}) => (
+          renderLegacy={({ taskPrefill = null, onCardSubmitted = null, onExit = null, onLegacyJobs = null, unit = false, unitRuns = [] } = {}) => (
             <TravelCard
-              key={taskPrefill ? taskPrefill.taskId : 'legacy'}
+              key={`${unit ? 'unit-' : ''}${taskPrefill ? taskPrefill.taskId : 'legacy'}`}
+              unitMode={unit}
+              unitRuns={unitRuns}
               prefillVin={tcPrefill?.vin ?? ''}
               prefillModel={tcPrefill?.model ?? ''}
               prefillStation={tcPrefill?.stationCode ?? ''}

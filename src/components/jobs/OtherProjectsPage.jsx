@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import UnitCard from './UnitCard';
+import TravelCard from '../TravelCard';
+import { runsWithCards } from '../../data/projectUnits';
 import { unitProjects } from './ProjectUnitStart';
 import { useSubmissionsData } from '../../hooks/useSubmissionsData';
 import {
@@ -316,8 +317,8 @@ function ProjectsTab({ jobData, processes = {}, catalog, leadsProjects = false }
 
 // Past work for the Legacy tab: a project unit (filled in on the project card,
 // which goes for approval) or a job-order run.
-function LegacyTab({ catalog, jobData, currentUserName, canApprove, onExit }) {
-  const { submissions, editSubmission } = useSubmissionsData();
+function LegacyTab({ catalog, jobData, currentUserName, role, theme, onExit }) {
+  const { submissions } = useSubmissionsData();
   const hasUnits = unitProjects(catalog).length > 0;
   const [kind, setKind] = useState(hasUnits ? 'unit' : 'job');
   const [n, setN] = useState(0);
@@ -330,14 +331,14 @@ function LegacyTab({ catalog, jobData, currentUserName, canApprove, onExit }) {
         </div>
       )}
       {kind === 'unit'
-        ? <UnitCard key={n} catalog={catalog} runs={jobData.runs} cards={submissions} currentUserName={currentUserName} canApprove={canApprove}
-            onSaveEdit={editSubmission} onFiled={() => jobData.refresh()} onExit={() => setN(x => x + 1)} />
+        ? <TravelCard key={n} unitMode unitRuns={runsWithCards(jobData.runs, submissions)} catalog={catalog} currentUserName={currentUserName} role={role} theme={theme}
+            onCardSubmitted={() => jobData.refresh()} onExit={() => setN(x => x + 1)} />
         : <LegacyJobRuns catalog={catalog} currentUserName={currentUserName} onExit={onExit} />}
     </div>
   );
 }
 
-export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog = false, currentUserName = '', onBack, canApprove = false, leadsProjects = false }) {
+export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog = false, currentUserName = '', onBack, canApprove = false, leadsProjects = false, role = 'user', theme = 'dark' }) {
   const jobData = useJobData();
   const processes = useMemo(() => normalizeProjectProcesses(catalog?.projectProcesses), [catalog]);
   const [tab, setTab] = useState(TABS[0].id);
@@ -374,7 +375,7 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       {tab === 'Cut lists' && (msProjects.length
         ? <CutListsTab key={msProjects.length} jobData={jobData} choices={msProjects.map(p => ({ key: cutListKey(p.id), label: `${p.id} · ${p.name}` }))} canEdit={manage.includes(MACHINE_SHOP_LINE)} />
         : <div className="kmc-panel" style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>Add a project for the Machine Shop under Projects first.</div>)}
-      {tab === 'Legacy' && <LegacyTab catalog={catalog} jobData={jobData} currentUserName={currentUserName} canApprove={canApprove} onExit={() => setTab(TABS[0].id)} />}
+      {tab === 'Legacy' && <LegacyTab catalog={catalog} jobData={jobData} currentUserName={currentUserName} role={role} theme={theme} onExit={() => setTab(TABS[0].id)} />}
       </TabStage>
     </div>
   );

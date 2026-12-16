@@ -205,6 +205,8 @@ import { rememberActivity } from '../utils/stationActivities';
 import { signCard, signatureErrorText } from '../data/signature';
 import { cachedProfile } from '../data/profile';
 import { useStaff, tidyName, canonicalName } from '../data/staff';
+import { unitProjects } from './jobs/ProjectUnitStart';
+import { flatStations, unitTrack, unitCardProject, unitCardProjectId } from '../data/projectUnits';
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 const R = "#dc2626";
@@ -361,7 +363,7 @@ function AddRow({ placeholder, onAdd, options = null, hint = null }) {
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export default function TravelCard({ prefillVin = "", prefillModel = "", prefillStation = "", lockedStation = null, lockedStations = null, currentUserName = null, onReset, onSubmitSuccess, theme = "dark", catalog = {}, role = "user", editSubmission = null, onEditSubmit = null, taskPrefill = null, onCardSubmitted = null, onExit = null, onLegacyJobs = null, canPickLine = false }) {
+export default function TravelCard({ prefillVin = "", prefillModel = "", prefillStation = "", lockedStation = null, lockedStations = null, currentUserName = null, onReset, onSubmitSuccess, theme = "dark", catalog = {}, role = "user", editSubmission = null, onEditSubmit = null, taskPrefill = null, onCardSubmitted = null, onExit = null, onLegacyJobs = null, canPickLine = false, unitMode = false, unitRuns = [] }) {
   // Normalize single/multi station-lock props into one list. A single assigned
   // station keeps the old fully-locked (disabled dropdown) behavior; multiple
   // assigned stations (same line, e.g. a station head over several stations)
@@ -458,6 +460,34 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setSelOps(prev => { const next = fix(prev); return next.join("|") === prev.join("|") ? prev : next; });
   }, [staff, operators.join("|")]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [selOps, setSelOps] = useState([]);
+
+  // ── Project unit mode ──────────────────────────────────────────────────────
+  // The same card for one unit of a project tracked unit by unit (a charger by
+  // its CIN): only the first page differs (project, unit, station from the
+  // project's own process instead of bus project, model and VIN). It is filed
+  // as an ordinary card with project "PU:<id> · <name>" and the unit as VIN.
+  const unitProcs = useMemo(() => (unitMode ? unitProjects(catalog) : []), [unitMode, catalog]);
+  const [unitPid, setUnitPid] = useState(() => {
+    if (!unitMode) return "";
+    if (editSubmission) return unitCardProjectId(editSubmission.project);
+    if (taskPrefill?.jobOrderId) return String(taskPrefill.jobOrderId).replace(/^PU:/, "");
+    return "";
+  });
+  const unitProc = unitProcs.find(p => p.id === unitPid) || (unitMode && !unitPid && unitProcs.length === 1 ? unitProcs[0] : null);
+  const unitStations = useMemo(() => (unitProc ? flatStations(unitProc) : []), [unitProc]);
+  const unitStation = unitMode ? (unitStations.find(x => x.code === curCode && (!curLine || x.line === curLine)) || unitStations.find(x => x.code === curCode) || null) : null;
+  const unitId = unitMode ? String(vin || "").trim().toUpperCase() : "";
+  const unitListed = unitProc?.units?.find(u => u.id === unitId) || null;
+  const unitWord = unitProc?.unitLabel || "Unit ID";
+  // A project card's saved session is kept apart from a bus card's.
+  const sKey = () => sessionKey() + (unitMode ? "_unit" : "");
+  // Remembered per project and station, apart from bus stations with the same code.
+  const memKey = code => (unitMode && unitProc && code ? `PU-${unitProc.id}-${code}` : code);
+  // A project station's staff list is shared by everyone (kept with the
+  // station's shared consumables, under its own key), not only this device.
+  const opsKey = code => (unitMode && unitProc && code ? `OPS-${memKey(code)}` : "");
+  const unitRunsFor = useMemo(() => (unitProc ? (unitRuns || []).filter(x => x && x.jobOrderId === `PU:${unitProc.id}` && x.status !== "discarded") : []), [unitProc, unitRuns]);
+  const unitTrackNow = unitProc && unitId ? unitTrack(unitProc, unitListed || { id: unitId }, unitRunsFor) : null;
 
   // Reviewers — global list, separate from station operators
   const [reviewers, setReviewers] = useState(() => LS.get("kmc_reviewers", []));
@@ -570,7 +600,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // fill, restored session) read 0 minutes, which hid the downtime analysis.
   // Fill the designed time in once the times are here.
   useEffect(() => {
-    if (!stationTimesApi || !curCode || designedFromSheet) return;
+    if (unitMode || !stationTimesApi || !curCode || designedFromSheet) return;
     const mins = stationTimesApi.getMinutes(`${modelKindOf(busModel)}:${curCode}`) ?? stationTimesApi.getMinutes(curCode) ?? 0;
     if (mins > 0) { setDesignedTime(mins); setDesignedFromSheet(true); }
   }, [stationTimesApi, curCode, busModel, designedFromSheet]);
@@ -597,6 +627,9 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setCurCode(s.stationCode || "");
     setCurSt(s.station || "");
     setSelOps(s.operators || []);
+    // The people on the card stay in the tick list, so they can be unticked.
+    setOperators(prev => [...new Set([...prev, ...(s.operators || [])])]);
+    if (unitMode) { setUnitPid(unitCardProjectId(s.project)); setDesignedTime(Number(s.designedTime) || 0); setDesignedFromSheet(false); }
     setPpe(parsePpe(s.hseResources).items); setPpeTouched(true);
     setClockIn(s.clockIn ? isoToLocalInput(s.clockIn) || s.clockIn : "");
     setClockOut(s.clockOut || "");
@@ -620,13 +653,13 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // their progress and pick up later (or on a fresh page load) instead of
   // losing everything to a refresh or interruption. Explicit save/restore/
   // clear, not auto-saved, so it never silently overwrites a fresh card.
-  const [savedSession, setSavedSession] = useState(() => LS.get(sessionKey(), null));
-  const [sessionBanner, setSessionBanner] = useState(() => !!LS.get(sessionKey(), null));
+  const [savedSession, setSavedSession] = useState(() => LS.get(sKey(), null));
+  const [sessionBanner, setSessionBanner] = useState(() => !!LS.get(sKey(), null));
 
   function buildSessionSnapshot() {
     return {
       savedAt: new Date().toISOString(),
-      page, curProj, busModel, vin, curLine, curSt, curCode, designedTime, designedFromSheet,
+      page, curProj, busModel, vin, curLine, curSt, curCode, designedTime, designedFromSheet, unitPid,
       operators, selOps, ppe, clockIn, clockOut, workDays,
       actualTime, grossTime, breakTime,
       actStatuses, actTimes, otherActs, resQtys, removedRes, otherRes,
@@ -640,17 +673,17 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
   function saveSession() {
     const snap = buildSessionSnapshot();
-    LS.set(sessionKey(), snap);
+    LS.set(sKey(), snap);
     setSavedSession(snap);
     setSessionBanner(false);
     alert("Session saved. Come back to the Travel Card any time and click “Resume Saved Session” to continue.");
   }
 
   function restoreSession() {
-    const snap = savedSession || LS.get(sessionKey(), null);
+    const snap = savedSession || LS.get(sKey(), null);
     if (!snap) return;
     setPage(snap.page ?? 0);
-    setCurProj(snap.curProj ?? ""); setBusModel(snap.busModel ?? ""); setVin(snap.vin ?? "");
+    setCurProj(snap.curProj ?? ""); setBusModel(snap.busModel ?? ""); setVin(snap.vin ?? ""); if (unitMode) setUnitPid(snap.unitPid ?? "");
     setCurLine(snap.curLine ?? ""); setCurSt(snap.curSt ?? ""); setCurCode(snap.curCode ?? "");
     setDesignedTime(snap.designedTime ?? 0);
     setDesignedFromSheet(!!snap.designedFromSheet);
@@ -674,7 +707,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   }
 
   function clearSession() {
-    localStorage.removeItem(sessionKey());
+    localStorage.removeItem(sKey());
     setSavedSession(null);
     setSessionBanner(false);
   }
@@ -683,7 +716,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // Re-resolves when the bus model changes because some lines are model-suffixed
   // ("Chassis Line 01 — EVS/KDC") and the visible line list depends on the model.
   useEffect(() => {
-    if (!lockedCodes.length) return;
+    if (unitMode || !lockedCodes.length) return;
     const LINES_L = resolveTcCatalog(catalog).lines;
     const kind = modelKindOf(busModel);
 
@@ -784,15 +817,21 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   }, [taskPrefill?.taskId]);
   useEffect(() => {
     if (!taskPrefill || appliedTask.current === taskPrefill.taskId || busModel !== (taskPrefill.busModel || "")) return;
+    if (unitMode && !unitStations.length) return;
     appliedTask.current = taskPrefill.taskId;
-    if (taskPrefill.station) onStation(taskPrefill.station);
+    if (taskPrefill.station) onStation(unitMode ? taskPrefill.stationCode || taskPrefill.station : taskPrefill.station, taskPrefill.line || "");
     if (taskPrefill.designedMin > 0) setDesignedTime(taskPrefill.designedMin);
     const done = {};
     (taskPrefill.activities || []).forEach(a => { if (a.doneAt) done[a.name] = "complete"; });
     setActStatuses(done);
     setActTimes(Object.fromEntries(Object.entries(activityTimesFromTask(taskPrefill.startedAt, taskPrefill.activities)).map(([a, m]) => [a, String(m)])));
-    setOtherActs((taskPrefill.activities || []).filter(a => a.added).map(a => a.name));
-    if (taskPrefill.jobOrderId) {
+    {
+      // A project unit's run carries its station's own activities too: only
+      // the ones added while it ran are "other" activities.
+      const own = unitMode ? (unitStations.find(x => x.code === taskPrefill.stationCode && x.line === taskPrefill.line) || unitStations.find(x => x.code === taskPrefill.stationCode))?.activities || [] : [];
+      setOtherActs((taskPrefill.activities || []).filter(a => a.added && !own.includes(a.name)).map(a => a.name));
+    }
+    if (taskPrefill.jobOrderId && !unitMode) {
       const w = wasteText(taskPrefill.waste);
       if (w) setWaste(cur => cur || w);
       const vins = (taskPrefill.vins || []).filter(Boolean);
@@ -801,7 +840,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setClockIn(isoToLocalInput(taskPrefill.startedAt));
     setClockOut(taskPrefill.endedAt || new Date().toISOString());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskPrefill?.taskId, busModel, stationTimesApi]);
+  }, [taskPrefill?.taskId, busModel, stationTimesApi, unitStations.length]);
 
   // Which model family's template applies (EVS city bus, KDC diesel coach, KEC
   // electric coach). Lines, stations and "<family>:<code>" activities key off it.
@@ -813,17 +852,20 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   const tc = resolveTcCatalog(catalog);
   const visibleLines = tc.visibleLines(busModel);
   const stations = curLine ? tc.stationsFor(curLine, busModel) : [];
-  const acts = tc.actsFor(curCode, busModel);
-  const resList = tc.resFor(curLine, curCode, busModel);
+  const acts = unitMode
+    ? (unitStation ? (unitStation.activities?.length ? unitStation.activities : [unitStation.name || unitStation.code]) : [])
+    : tc.actsFor(curCode, busModel);
+  const resList = unitMode ? [] : tc.resFor(curLine, curCode, busModel);
   // The line written to the sheet comes from the station, never from a stale
   // line box: C01-xx is always Chassis Line 01 (see src/utils/stationLine.js).
-  const saveLine = (curCode && tc.lineForStation(curCode, busModel, curLine)) || curLine;
-  const lineMismatch = !!curCode && !lineMatchesStation(saveLine, curCode);
+  // A project unit's station is on the project's own line.
+  const saveLine = unitMode ? (unitStation?.line || curLine) : ((curCode && tc.lineForStation(curCode, busModel, curLine)) || curLine);
+  const lineMismatch = !unitMode && !!curCode && !lineMatchesStation(saveLine, curCode);
   // The line box always shows the station's own line. Whatever set the line
   // last (assigned stations, a task, a restored session), a chosen station
   // wins, so a Paint Shop station never shows under Machine Shop.
   useEffect(() => {
-    if (!curCode) return;
+    if (unitMode || !curCode) return;
     const ln = tc.lineForStation(curCode, busModel, curLine);
     if (ln && ln !== curLine) setCurLine(ln);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -847,7 +889,11 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   const projectModels = registeredModels(catalog.projectVins, curProj);
   const modelAllowed = m => !projectModels.length || projectModels.includes(m) || m === busModel;
   // Project, model and VIN must agree with the VIN register (see utils/vinCheck.js).
-  const vinWrong = () => vinProblem(catalog.projectVins, { project: curProj, busModel, vin });
+  const vinWrong = () => (unitMode ? "" : vinProblem(catalog.projectVins, { project: curProj, busModel, vin }));
+  // What the card is filed under: a project unit's project and variant.
+  const saveProject = unitMode && unitProc ? unitCardProject(unitProc) : curProj;
+  const saveModel = unitMode ? (unitListed?.variant || busModel || unitProc?.name || "") : busModel;
+  const saveVin = unitMode ? unitId : vin;
   const vinOptions = [...new Set([...catalogVinsForModel, ...localVins])];
   const revName = reviewer === "__other__" ? revOther : reviewer;
 
@@ -862,12 +908,18 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     const n = name.trim();
     if (!n || acts.includes(n) || otherActs.includes(n)) return;
     setOtherActs(p => [...p, n]);
-    rememberActivity(curCode, n);
+    rememberActivity(memKey(curCode), n);
   }
 
   // The shared consumables list loads asynchronously — if it arrives (or
   // changes) after a station was picked, fold any new names into the card.
-  const sharedConsForStation = curCode ? stationCons.namesFor(curCode).join("\n") : "";
+  const sharedConsForStation = curCode ? stationCons.namesFor(memKey(curCode)).join("\n") : "";
+  // Staff added at a project station by anyone: fold them into the tick list.
+  const sharedOpsForStation = opsKey(curCode) ? stationCons.namesFor(opsKey(curCode)).join("\n") : "";
+  useEffect(() => {
+    if (!sharedOpsForStation) return;
+    setOperators(prev => { const next = [...new Set([...prev, ...sharedOpsForStation.split("\n")])]; return next.length === prev.length ? prev : next; });
+  }, [sharedOpsForStation]);
   useEffect(() => {
     if (!curCode || isEditMode || !sharedConsForStation) return;
     setOtherRes(prev => {
@@ -900,10 +952,45 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     );
   }
 
-  function onStation(v) {
+  // A project unit's station: its line, standard time and activities come
+  // from the project's process; quantities, consumables and the staff list are
+  // remembered per project station.
+  function onUnitStation(code, lineHint) {
+    const st = unitStations.find(x => x.code === code && (!lineHint || x.line === lineHint)) || unitStations.find(x => x.code === code);
+    setCurLine(st?.line || lineHint || "");
+    setCurSt(st ? (st.name ? `${st.code}: ${st.name}` : st.code) : code);
+    setDesignedTime(st?.minutes || 0);
+    setDesignedFromSheet((st?.minutes || 0) > 0);
+    setActStatuses({}); setActTimes({});
+    setOtherActs([]); setOtherActName("");
+    const k = memKey(code);
+    const nz = v => (v && (Array.isArray(v) ? v.length : Object.keys(v).length) ? v : null);
+    setResQtys(nz(LS.get(`kmc_qty_${k}`, null)) ?? {});
+    setRemovedRes([]);
+    setOtherRes(mergeConsumables(nz(LS.get(`kmc_other_res_${k}`, null)) ?? [], stationCons.namesFor(k)));
+    const me = role === "user" && currentUserName ? [currentUserName] : [];
+    const pool = [...new Set([...(LS.get(`kmc_station_ops_${k}`, []) || []), ...stationCons.namesFor(opsKey(code)), ...me])];
+    setOperators(pool);
+    setSelOps((LS.get(`kmc_sel_${k}`, null) ?? pool).filter(x => pool.includes(x)));
+  }
+  function chooseUnitProject(id) {
+    setUnitPid(id); setVin(""); setCurSt(""); setCurCode(""); setCurLine("");
+    setDesignedTime(0); setDesignedFromSheet(false); setOperators([]); setSelOps([]);
+  }
+  // Typing the unit picks its next station when none is chosen yet.
+  function chooseUnit(v) {
+    setVin(v);
+    const id = v.trim().toUpperCase();
+    if (!unitProc || !id || curCode) return;
+    const t = unitTrack(unitProc, { id }, unitRunsFor);
+    if (t.at && !t.at.running) onStation(t.at.code, t.at.line);
+  }
+
+  function onStation(v, lineHint = "") {
     setCurSt(v);
     const code = v.split(":")[0].trim();
     setCurCode(code);
+    if (unitMode) { onUnitStation(code, lineHint); return; }
     // The line always follows the station: a C01-02 card is Chassis Line 01
     // whatever the line box said before (assigned-station resets, Start/End
     // prefill, a restored session).
@@ -955,11 +1042,19 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   function updateQty(r, val) {
     const next = { ...resQtys, [r]: val };
     setResQtys(next);
-    saveQtyMemory(next, curCode);
+    saveQtyMemory(next, memKey(curCode));
   }
 
   // change 4: clockOut is captured here (when operator leaves identity page)
   function p0next() {
+    if (unitMode) {
+      if (!unitProc) { alert("Choose the project."); return; }
+      if (!unitId) { alert(`Enter the ${unitWord}.`); return; }
+      if (!unitStation) { alert("Choose the station."); return; }
+      if (!isEditMode && !fromTask && !clockOut) setClockOut(new Date().toISOString());
+      goTo(1);
+      return;
+    }
     if (!curProj) { alert("Select or add a bus project."); return; }
     if (!busModel) { alert("Select a bus model."); return; }
     if (!curLine) { alert("Select a production line."); return; }
@@ -1006,10 +1101,10 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
   async function saveEditedCard(gross, brkMin, actual) {
     if (lineMismatch) { alert(`Station ${curCode} does not belong to ${saveLine}. Go back to the first page and pick the line and station again.`); return; }
-    saveQtyMemory(resQtys, curCode);
-    saveOtherResMemory(otherRes, curCode);
-    if (curCode) LS.set(`kmc_station_ops_${curCode}`, operators);
-    if (curCode) LS.set(`kmc_sel_${curCode}`, selOps);
+    saveQtyMemory(resQtys, memKey(curCode));
+    saveOtherResMemory(otherRes, memKey(curCode));
+    if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, operators);
+    if (curCode) LS.set(`kmc_sel_${memKey(curCode)}`, selOps);
 
     // A card that was rejected or sent back goes back into the approval queue
     // as a fresh resubmission; one still awaiting its first look stays there.
@@ -1017,7 +1112,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     const patch = {
       recordId: editRec.recordId,
       timestamp: editRec.timestamp,
-      busModel, project: curProj, vin,
+      busModel: saveModel, project: saveProject, vin: saveVin,
       line: saveLine, station: curSt, stationCode: curCode,
       operators: selOps, hseResources: encodePpe(ppe),
       clockIn, clockOut, workDays: workDaysToSave, actualTime: actual, designedTime,
@@ -1063,15 +1158,15 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
   async function submitUserCard(gross, brkMin, actual) {
     if (lineMismatch) { alert(`Station ${curCode} does not belong to ${saveLine}. Go back to the first page and pick the line and station again.`); return; }
-    saveQtyMemory(resQtys, curCode);
-    saveOtherResMemory(otherRes, curCode);
-    if (curCode) LS.set(`kmc_station_ops_${curCode}`, operators);
-    if (curCode) LS.set(`kmc_sel_${curCode}`, selOps);
+    saveQtyMemory(resQtys, memKey(curCode));
+    saveOtherResMemory(otherRes, memKey(curCode));
+    if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, operators);
+    if (curCode) LS.set(`kmc_sel_${memKey(curCode)}`, selOps);
 
     const sub = {
       recordId: newRecordId(),
       timestamp: new Date().toISOString(),
-      busModel, project: curProj, vin,
+      busModel: saveModel, project: saveProject, vin: saveVin,
       line: saveLine, station: curSt, stationCode: curCode,
       operators: selOps, hseResources: encodePpe(ppe),
       clockIn, clockOut, workDays: workDaysToSave, actualTime: actual, designedTime,
@@ -1096,7 +1191,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setSubmission(sub);
     goTo(4);
 
-    appendBusLog(vin, sub);
+    if (!unitMode) appendBusLog(vin, sub);
 
     const pending = LS.get("kmc_pending_reviews", []);
     LS.set("kmc_pending_reviews", [...pending, { ...sub, id: Date.now().toString() }]);
@@ -1159,15 +1254,15 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setSignPin("");
 
     // save qty memory, custom consumables & station staff on submit
-    saveQtyMemory(resQtys, curCode);
-    saveOtherResMemory(otherRes, curCode);
-    if (curCode) LS.set(`kmc_station_ops_${curCode}`, operators);
-    if (curCode) LS.set(`kmc_sel_${curCode}`, selOps);
+    saveQtyMemory(resQtys, memKey(curCode));
+    saveOtherResMemory(otherRes, memKey(curCode));
+    if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, operators);
+    if (curCode) LS.set(`kmc_sel_${memKey(curCode)}`, selOps);
 
     const sub = {
       recordId: newRecordId(),
       timestamp: new Date().toISOString(),
-      busModel, project: curProj, vin,
+      busModel: saveModel, project: saveProject, vin: saveVin,
       line: saveLine, station: curSt, stationCode: curCode,
       operators: selOps, hseResources: encodePpe(ppe),
       clockIn, clockOut, workDays: workDaysToSave, actualTime, designedTime, hasDowntime,
@@ -1189,7 +1284,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     goTo(4);
 
     // change 10: save to bus log in localStorage
-    appendBusLog(vin, sub);
+    if (!unitMode) appendBusLog(vin, sub);
 
     setGsStatus("Saving to Google Sheets…");
     const r = await send(sub);
@@ -1259,7 +1354,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     // quantities, custom consumables) for the next fill-in. Clearing it used to
     // strand station-locked users: their station box is disabled and the
     // auto-select only re-runs when the bus model changes.
-    if (curSt) { onStation(curSt); }
+    if (curSt) { if (unitMode) onStation(curCode, curLine); else onStation(curSt); }
     else { setCurLine(""); setCurCode(""); setDesignedTime(0); setSelOps([]); setOperators([]); }
     if (onReset) onReset();
     goTo(0);
@@ -1314,7 +1409,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
         <img src={theme === 'dark' ? '/kmc logo 2.png' : '/kmc logo.png'} alt="KMC" style={css.logo} />
         <div>
           <div style={css.t1}>Production Travel Card</div>
-          <div style={css.t2}>{TRAVEL_CARD_DOC}</div>
+          <div style={css.t2}>{TRAVEL_CARD_DOC}{unitMode ? " · Project work" : ""}</div>
         </div>
         <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button style={css.addBtn} onClick={saveSession} title="Save your progress so you can continue later">
@@ -1347,6 +1442,55 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
       {/* ── PAGE 0: IDENTITY ── */}
       {page === 0 && <>
+        {unitMode && <>
+          <div style={css.card}>
+            <div style={css.cardHd}>Project</div>
+            <Sel label="Project" aria-label="Project" value={unitProc?.id || ""} disabled={!!taskPrefill || isEditMode} onChange={e => chooseUnitProject(e.target.value)}>
+              <option value="">Select project…</option>
+              {unitProcs.map(p => <option key={p.id} value={p.id}>{p.id} · {p.name}</option>)}
+            </Sel>
+            {!unitProcs.length && <div style={css.note}>No project is set up to be tracked unit by unit yet. An admin sets one up in Other Projects, Projects.</div>}
+          </div>
+          {unitProc && <div style={css.card}>
+            <div style={css.cardHd}>{unitWord}</div>
+            <div style={css.fld}>
+              <label style={css.lbl_} htmlFor="tc-unit">{unitWord}</label>
+              <input id="tc-unit" style={css.inp} list="tc-units" value={vin} disabled={!!taskPrefill} onChange={e => chooseUnit(e.target.value)}
+                placeholder={unitProc.units?.length ? `Type or pick (${unitProc.units.length} listed)` : "Type the ID"} />
+              <datalist id="tc-units">{(unitProc.units || []).map(u => <option key={u.id} value={u.id}>{u.variant}</option>)}</datalist>
+              {unitListed?.variant && <div style={css.note}>{unitListed.variant}</div>}
+              {unitId && !unitListed && unitProc.units?.length > 0 && <div style={{ ...css.note, color: AM }}>{unitId} is not on the project's list. Check the ID.</div>}
+            </div>
+          </div>}
+          {unitProc && <div style={css.card}>
+            <div style={css.cardHd}>Station</div>
+            <Sel label="Station" aria-label="Station" value={unitStation ? `${unitStation.line}|${unitStation.code}` : ""}
+              onChange={e => { const [l, ...c] = e.target.value.split("|"); if (c.length) onStation(c.join("|"), l); }}>
+              <option value="">Select station…</option>
+              {unitProc.lines.map(l => (
+                <optgroup key={l.line} label={l.line}>
+                  {l.stations.map(st => {
+                    const state = unitTrackNow?.stations.find(x => x.code === st.code && x.line === l.line)?.state;
+                    return <option key={st.code} value={`${l.line}|${st.code}`}>{st.code} · {st.name}{state === "done" ? " (done)" : state === "running" ? " (running)" : ""}</option>;
+                  })}
+                </optgroup>
+              ))}
+            </Sel>
+            {curCode && (isAdmin || !(designedFromSheet && designedTime > 0)) && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 11, color: isAdmin ? R : T.dim, fontFamily: T.mono }}>
+                {isAdmin ? "Designed time (admin):" : "No standard time set - enter manually:"}
+                <input type="number" aria-label="Designed time in minutes" style={{ ...css.inp, maxWidth: 90, fontSize: 12 }} value={designedTime || ""} onChange={e => setDesignedTime(Number(e.target.value) || 0)} min="0" placeholder="min" />
+                <span style={{ fontSize: 10, color: T.dim, fontFamily: T.mono }}>min</span>
+              </div>
+            )}
+            {curCode && !isAdmin && designedFromSheet && designedTime > 0 && (
+              <div style={{ ...css.pill, marginTop: 8 }}>Designed time: <strong style={{ marginLeft: 4 }}>{designedTime} min</strong></div>
+            )}
+            {unitStation?.crew && <div style={css.note}>Crew: {unitStation.crew}</div>}
+          </div>}
+        </>}
+
+        {!unitMode && <>
         {/* change 2: Project first */}
         <div style={css.card}>
           <div style={css.cardHd}>Bus project</div>
@@ -1382,7 +1526,10 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
         </div>
 
-        {busModel && <>
+        </>}
+
+        {(busModel || unitMode) && <>
+          {!unitMode && <>
           <div style={css.card}>
             <div style={css.cardHd}>Station</div>
             {canPickLine && ownCodes.length > 0 && !taskPrefill && !editRec && (
@@ -1463,19 +1610,21 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
             </div>
           </div>}
 
+          </>}
+
           {/* change 3: Staff on duty after station selection */}
           {curSt && <div style={css.card}>
             <div style={css.cardHd}>Staff on duty - {curCode}</div>
             <div className="tc-cb-grid" style={css.cbGrid}>
               {operators.map(op => <label key={op} style={css.cbItem}>
-                <input type="checkbox" checked={selOps.includes(op)} onChange={e => { const newSel = e.target.checked ? [...selOps, op] : selOps.filter(x => x !== op); setSelOps(newSel); if (curCode) LS.set(`kmc_sel_${curCode}`, newSel); }} style={{ accentColor: R, width: 13, height: 13, flexShrink: 0 }} />
+                <input type="checkbox" checked={selOps.includes(op)} onChange={e => { const newSel = e.target.checked ? [...selOps, op] : selOps.filter(x => x !== op); setSelOps(newSel); if (curCode) LS.set(`kmc_sel_${memKey(curCode)}`, newSel); }} style={{ accentColor: R, width: 13, height: 13, flexShrink: 0 }} />
                 <span style={{ flex: 1, fontSize: 12, color: T.muted }}>{op}</span>
-                <button style={{ background: "none", border: "none", cursor: "pointer", color: T.dimmer, fontSize: 13 }} onClick={() => { const newOps = operators.filter(x => x !== op); setOperators(newOps); setSelOps(prev => prev.filter(x => x !== op)); if (curCode) LS.set(`kmc_station_ops_${curCode}`, newOps); }}>×</button>
+                <button style={{ background: "none", border: "none", cursor: "pointer", color: T.dimmer, fontSize: 13 }} title={opsKey(curCode) ? "Remove from this station's staff list for everyone" : "Remove"} aria-label={`Remove ${op}`} onClick={() => { if (opsKey(curCode)) { if (!confirm(`Remove ${op} from the staff list of ${curCode} for everyone?`)) return; stationCons.remove(opsKey(curCode), op); } const newOps = operators.filter(x => x !== op); setOperators(newOps); setSelOps(prev => prev.filter(x => x !== op)); if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, newOps); }}>×</button>
               </label>)}
             </div>
             <AddRow placeholder="Add staff member name…" options={staffNames}
               hint={v => { if (!staff.length) return ""; const t = tidyName(v, staff); return t !== v.trim() ? `Will be added as ${t}` : canonicalName(v, staff) ? "" : "Not on the staff list: it is kept as typed."; }}
-              onAdd={n => { if (!n.trim()) return; const name = tidyName(n, staff); if (operators.includes(name)) { setSelOps(prev => prev.includes(name) ? prev : [...prev, name]); return; } const newOps = [...operators, name]; setOperators(newOps); setSelOps(prev => [...prev, name]); if (curCode) LS.set(`kmc_station_ops_${curCode}`, newOps); }} />
+              onAdd={n => { if (!n.trim()) return; const name = tidyName(n, staff); if (operators.includes(name)) { setSelOps(prev => prev.includes(name) ? prev : [...prev, name]); return; } const newOps = [...operators, name]; setOperators(newOps); setSelOps(prev => [...prev, name]); if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, newOps); if (opsKey(curCode)) stationCons.add(opsKey(curCode), name, currentUserName || ""); }} />
             <div style={{ ...css.fld, marginTop: 14 }}>
               <label style={css.lbl_}>PPE required</label>
               {!ppeTouched && selOps.length > 0 && <div style={{ ...css.note, marginBottom: 6 }}>Prefilled with one per staff member on duty - correct any that differ.</div>}
@@ -1567,7 +1716,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
                 onKeyDown={e => { if (e.key === "Enter") { addOwnActivity(otherActName); setOtherActName(""); } }} />
               <button style={css.addBtn} onClick={() => { addOwnActivity(otherActName); setOtherActName(""); }}>+ ADD</button>
             </div>
-            <MyActivities code={curCode} fullName={currentUserName || ""} exclude={[...acts, ...otherActs]} onAdd={addOwnActivity} />
+            <MyActivities code={memKey(curCode)} fullName={currentUserName || ""} exclude={[...acts, ...otherActs]} onAdd={addOwnActivity} />
           </div>
         </div>
 
@@ -1578,7 +1727,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
           {resList.filter(r => !removedRes.includes(r)).map((r, i, arr) => <div key={r} className="tc-res-row" style={{ ...css.resRow, ...(i === arr.length - 1 ? { borderBottom: "none" } : {}), gridTemplateColumns: "1fr 70px 28px" }}>
             <div style={css.resName}>{r}</div>
             <input type="number" style={css.qty} min="0" placeholder="0" value={resQtys[r] || ""} onChange={e => updateQty(r, e.target.value)} />
-            <button style={{ background: "none", border: "none", cursor: "pointer", color: T.dimmer, fontSize: 16, lineHeight: 1, padding: 0, textAlign: "center" }} title="Remove consumable" onClick={() => { setRemovedRes(p => [...p, r]); const next = { ...resQtys }; delete next[r]; setResQtys(next); saveQtyMemory(next, curCode); }}>×</button>
+            <button style={{ background: "none", border: "none", cursor: "pointer", color: T.dimmer, fontSize: 16, lineHeight: 1, padding: 0, textAlign: "center" }} title="Remove consumable" onClick={() => { setRemovedRes(p => [...p, r]); const next = { ...resQtys }; delete next[r]; setResQtys(next); saveQtyMemory(next, memKey(curCode)); }}>×</button>
           </div>)}
           <div style={css.subSec}>
             <div style={css.subHd}>Other consumable / material (not in list)</div>
@@ -1593,9 +1742,9 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
                 const next = exists
                   ? otherRes.map(r => r.name.toLowerCase() === name.toLowerCase() ? { ...r, qty: otherResQty || r.qty } : r)
                   : [...otherRes, { name, qty: otherResQty || "" }];
-                setOtherRes(next); saveOtherResMemory(next, curCode);
+                setOtherRes(next); saveOtherResMemory(next, memKey(curCode));
                 setConsError("");
-                stationCons.add(curCode, name, currentUserName || "").then(r => { if (!r.ok) setConsError(`Added to this card only. ${r.error}`); });
+                stationCons.add(memKey(curCode), name, currentUserName || "").then(r => { if (!r.ok) setConsError(`Added to this card only. ${r.error}`); });
                 setOtherResName(""); setOtherResQty("");
               }}>+ ADD</button>
             </div>
@@ -1605,14 +1754,14 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
               <div style={css.resName}>{r.name}</div>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <input type="number" min="0" style={css.qty} value={r.qty} placeholder="Qty"
-                  onChange={e => { const next = otherRes.map((x, j) => j === i ? { ...x, qty: e.target.value } : x); setOtherRes(next); saveOtherResMemory(next, curCode); }} />
+                  onChange={e => { const next = otherRes.map((x, j) => j === i ? { ...x, qty: e.target.value } : x); setOtherRes(next); saveOtherResMemory(next, memKey(curCode)); }} />
                 <button style={{ background: "none", border: "none", cursor: "pointer", color: T.dimmer, fontSize: 16, lineHeight: 1, padding: 0 }}
                   title="Remove this consumable from the station for everyone"
                   onClick={() => {
                     if (!confirm(`Remove "${r.name}" from ${curCode} for everyone?`)) return;
-                    const next = otherRes.filter((_, j) => j !== i); setOtherRes(next); saveOtherResMemory(next, curCode);
+                    const next = otherRes.filter((_, j) => j !== i); setOtherRes(next); saveOtherResMemory(next, memKey(curCode));
                     setConsError("");
-                    stationCons.remove(curCode, r.name).then(res => { if (!res.ok) setConsError(`Removed from this card only. ${res.error}`); });
+                    stationCons.remove(memKey(curCode), r.name).then(res => { if (!res.ok) setConsError(`Removed from this card only. ${res.error}`); });
                   }}>×</button>
               </div>
             </div>)}
@@ -1980,9 +2129,9 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
         <div style={css.confC}>
           <div style={css.cardHd}>Station summary</div>
           {[
-            ["Project", submission.project],
-            ["Bus model", submission.busModel],
-            ["VIN", submission.vin],
+            ["Project", unitMode ? String(submission.project || "").replace(/^PU:/, "") : submission.project],
+            [unitMode ? "Variant" : "Bus model", submission.busModel],
+            [unitMode ? unitWord : "VIN", submission.vin],
             ["Line", submission.line],
             ["Station", submission.stationCode],
             ["Operators", submission.operators.join(", ") || "-"],
@@ -2169,9 +2318,9 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
           <button style={{ ...css.btnDl, opacity: dlBusy === "station" ? 0.6 : 1 }} onClick={dlStationReport} disabled={!!dlBusy}>
             {dlBusy === "station" ? "Generating PDF…" : "Download station report (PDF)"}
           </button>
-          <button style={{ ...css.btnDl, opacity: dlBusy === "bus" ? 0.6 : 1 }} onClick={dlBusReport} disabled={!!dlBusy}>
+          {!unitMode && <button style={{ ...css.btnDl, opacity: dlBusy === "bus" ? 0.6 : 1 }} onClick={dlBusReport} disabled={!!dlBusy}>
             {dlBusy === "bus" ? "Generating PDF…" : "Download full bus report (PDF)"}
-          </button>
+          </button>}
           {/* A general user's card can be reopened and corrected until a
               supervisor approves it (the same edit as My Submissions). */}
           {isUser && onEditSubmit && submission.recordId && submission.approvalStatus !== "approved" && (

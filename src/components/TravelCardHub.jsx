@@ -13,7 +13,6 @@ import GlossButton from './ui/GlossButton';
 import LegacyJobRuns from './jobs/LegacyJobRuns';
 import { unseenComments } from './jobs/JobComments';
 import ProjectUnitStart, { unitProjects } from './jobs/ProjectUnitStart';
-import UnitCard from './jobs/UnitCard';
 import { isUnitRun, unitCardLabel, runsWithCards } from '../data/projectUnits';
 
 // What tapping "Travel Card" opens: the two ways to fill a card on top, then the
@@ -198,13 +197,14 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
   );
 
   if (view.kind === 'unit-card' || view.kind === 'unit-legacy' || view.kind === 'unit-edit') {
-    const task = view.kind === 'unit-card' && current ? { ...current, endedAt: view.endedAt } : null;
-    const editCard = view.kind === 'unit-edit' ? editSubmission : null;
+    // The project card is the Travel Card itself in its project-unit mode.
+    const taskPrefill = view.kind === 'unit-card' && current ? { taskId: current.id, ...current, endedAt: view.endedAt } : null;
     return (
       <div className="tch"><style>{css}</style>{back}
-        <UnitCard key={`${view.kind}-${view.id || ''}`} catalog={catalog} runs={jobData.runs} cards={submissions} currentUserName={currentUserName || ''}
-          canApprove={canApprove} task={task} editCard={editCard} onSaveEdit={onEditSubmit} onExit={home}
-          onFiled={(_sub, t) => { if (t?.id) tasks.close(t.id); jobData.refresh(); }} />
+        {renderLegacy({
+          unit: true, unitRuns: runsWithCards(jobData.runs, submissions), taskPrefill, onExit: home,
+          onCardSubmitted: (_sub, p) => { if (p?.taskId) tasks.close(p.taskId); jobData.refresh(); },
+        })}
       </div>
     );
   }
