@@ -8,12 +8,12 @@ const filed = [];
 vi.mock('../data/cardOutbox', () => ({ fileCard: vi.fn(async card => { filed.push(card); return { ok: true, kept: true }; }) }));
 vi.mock('../utils/cardEmail', () => ({ notifyApprovers: vi.fn(async () => ({ approvers: 1 })), needsApproval: () => true, describeCardEmail: () => '' }));
 const shared = { 'OPS-PU-TST-9-E01-01': ['Juma Okello'] };
-const added = [];
+const added = [], removed = [];
 vi.mock('../hooks/useStationConsumables', () => ({
   useStationConsumables: () => ({
     namesFor: code => shared[code] || [],
     add: vi.fn(async (code, name) => { added.push([code, name]); return { ok: true }; }),
-    remove: vi.fn(async () => ({ ok: true })),
+    remove: vi.fn(async (code, name) => { removed.push([code, name]); return { ok: true }; }),
   }),
 }));
 
@@ -31,7 +31,8 @@ const task = {
 };
 
 beforeEach(() => {
-  filed.length = 0; added.length = 0;
+  filed.length = 0; added.length = 0; removed.length = 0;
+  delete shared['WASTE-PU-TST-9-E01-01']; delete shared['TOOLS-PU-TST-9-E01-01'];
   localStorage.clear();
   localStorage.setItem('kmc_username', 'a.kigozi');
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
@@ -91,5 +92,35 @@ describe('project unit card in the Travel Card', () => {
     expect(c.addedActivities).toEqual([]);
     expect(c.hseResources).toBeTruthy();
     expect(done).toHaveBeenCalled();
+  });
+
+  it('fills in the waste and tools last filed at the station, and keeps the new ones', async () => {
+    shared['WASTE-PU-TST-9-E01-01'] = ['Metal offcuts'];
+    shared['TOOLS-PU-TST-9-E01-01'] = ['Grinder'];
+    render(<TravelCard unitMode catalog={catalog} role="user" currentUserName="Amani Kigozi" taskPrefill={task} />);
+    await waitFor(() => expect(screen.getByLabelText('Station').value).toBe('Cabinet Line|E01-01'));
+    fireEvent.click(await screen.findByText(/Continue to activities/));
+    expect(screen.getByLabelText('Waste generated').value).toBe('Metal offcuts');
+    expect(screen.getByLabelText('Tools used').value).toBe('Grinder');
+    fireEvent.change(screen.getByLabelText('Tools used'), { target: { value: 'Grinder, drill' } });
+    fireEvent.click(screen.getByText('ALL COMPLETE'));
+    await act(async () => { fireEvent.click(screen.getByText(/Submit for Review/)); });
+    await waitFor(() => expect(filed).toHaveLength(1));
+    expect(filed[0].wasteGenerated).toBe('Metal offcuts');
+    expect(filed[0].generalComments).toMatch(/^Tools used: Grinder, drill/);
+    expect(added).toContainEqual(['TOOLS-PU-TST-9-E01-01', 'Grinder, drill']);
+    expect(removed).toContainEqual(['TOOLS-PU-TST-9-E01-01', 'Grinder']);
+    // The waste did not change: nothing to rewrite.
+    expect(added.some(([k]) => k.startsWith('WASTE-'))).toBe(false);
+    expect(JSON.parse(localStorage.getItem('kmc_tools_PU-TST-9-E01-01'))).toBe('Grinder, drill');
+  });
+
+  it("uses this device's last values when the station has none shared", async () => {
+    localStorage.setItem('kmc_waste_PU-TST-9-E01-01', JSON.stringify('Solvent rags'));
+    render(<TravelCard unitMode catalog={catalog} role="user" currentUserName="Amani Kigozi" taskPrefill={task} />);
+    await waitFor(() => expect(screen.getByLabelText('Station').value).toBe('Cabinet Line|E01-01'));
+    fireEvent.click(await screen.findByText(/Continue to activities/));
+    expect(screen.getByLabelText('Waste generated').value).toBe('Solvent rags');
+    expect(screen.getByLabelText('Tools used').value).toBe('');
   });
 });

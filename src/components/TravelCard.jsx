@@ -534,6 +534,9 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   const [genComments, setGenComments] = useState("");
   // Tools used (grinder, cordless drill, tape measure): saved as the first line of the comments.
   const [tools, setTools] = useState("");
+  // Set once someone types in Waste generated or Tools used, so remembered
+  // values arriving late never overwrite what they typed.
+  const hseTouched = useRef(false);
   const [delayTypes, setDelayTypes] = useState([]);       // selected 6M cause names, informal use
   const [delayMins, setDelayMins] = useState({});          // { reason: "25" } — minutes the user typed
   const [otherDelayName, setOtherDelayName] = useState(""); // "Other — specify" reason being typed
@@ -833,7 +836,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     }
     if (taskPrefill.jobOrderId && !unitMode) {
       const w = wasteText(taskPrefill.waste);
-      if (w) setWaste(cur => cur || w);
+      if (w) { setWaste(w); hseTouched.current = true; }
       const vins = (taskPrefill.vins || []).filter(Boolean);
       setGenComments(g => g || `Machine Shop job order ${taskPrefill.jobOrderId}${vins.length ? ` - VINs: ${vins.join(", ")}` : ""}.`);
     }
@@ -914,6 +917,22 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   // The shared consumables list loads asynchronously — if it arrives (or
   // changes) after a station was picked, fold any new names into the card.
   const sharedConsForStation = curCode ? stationCons.namesFor(memKey(curCode)).join("\n") : "";
+  // Waste generated and Tools used carry over to the next card at the same
+  // station: the last ones filed there by anyone (kept with the station's
+  // shared consumables, under their own keys), else this device's last ones.
+  const wasteKey = code => (code ? `WASTE-${memKey(code)}` : "");
+  const toolsKey = code => (code ? `TOOLS-${memKey(code)}` : "");
+  const lastShared = k => { const l = k ? stationCons.namesFor(k) : []; return l[l.length - 1] || ""; };
+  // The station's remembered waste and tools load with the shared lists,
+  // which can arrive after the station was picked: fill the empty fields then.
+  const sharedHse = curCode ? `${lastShared(wasteKey(curCode))}\n${lastShared(toolsKey(curCode))}` : "";
+  useEffect(() => {
+    if (!curCode || isEditMode || hseTouched.current) return;
+    const m = rememberedHse(curCode);
+    if (m.waste) setWaste(cur => cur || m.waste);
+    if (m.tools) setTools(cur => cur || m.tools);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedHse]);
   // Staff added at a project station by anyone: fold them into the tick list.
   const sharedOpsForStation = opsKey(curCode) ? stationCons.namesFor(opsKey(curCode)).join("\n") : "";
   useEffect(() => {
@@ -973,6 +992,33 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setOperators(pool);
     setSelOps((LS.get(`kmc_sel_${k}`, null) ?? pool).filter(x => pool.includes(x)));
   }
+  function rememberedHse(code) {
+    return {
+      waste: lastShared(wasteKey(code)) || LS.get(`kmc_waste_${memKey(code)}`, "") || "",
+      tools: lastShared(toolsKey(code)) || LS.get(`kmc_tools_${memKey(code)}`, "") || "",
+    };
+  }
+  function loadHse(code) {
+    const m = rememberedHse(code);
+    setWaste(m.waste); setTools(m.tools); hseTouched.current = false;
+  }
+  // Keep what was filed at this station for the next card.
+  function rememberHse() {
+    if (!curCode) return;
+    const k = memKey(curCode);
+    const keep = (sharedKey, localKey, value) => {
+      const v = String(value || "").trim();
+      if (!v) return;
+      LS.set(localKey, v);
+      const old = stationCons.namesFor(sharedKey);
+      if (old.length === 1 && old[0] === v) return;
+      old.filter(n => n !== v).forEach(n => stationCons.remove(sharedKey, n));
+      stationCons.add(sharedKey, v, currentUserName || "");
+    };
+    keep(wasteKey(curCode), `kmc_waste_${k}`, waste);
+    keep(toolsKey(curCode), `kmc_tools_${k}`, tools);
+  }
+
   function chooseUnitProject(id) {
     setUnitPid(id); setVin(""); setCurSt(""); setCurCode(""); setCurLine("");
     setDesignedTime(0); setDesignedFromSheet(false); setOperators([]); setSelOps([]);
@@ -990,6 +1036,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     setCurSt(v);
     const code = v.split(":")[0].trim();
     setCurCode(code);
+    if (!isEditMode) loadHse(code);
     if (unitMode) { onUnitStation(code, lineHint); return; }
     // The line always follows the station: a C01-02 card is Chassis Line 01
     // whatever the line box said before (assigned-station resets, Start/End
@@ -1102,6 +1149,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   async function saveEditedCard(gross, brkMin, actual) {
     if (lineMismatch) { alert(`Station ${curCode} does not belong to ${saveLine}. Go back to the first page and pick the line and station again.`); return; }
     saveQtyMemory(resQtys, memKey(curCode));
+    rememberHse();
     saveOtherResMemory(otherRes, memKey(curCode));
     if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, operators);
     if (curCode) LS.set(`kmc_sel_${memKey(curCode)}`, selOps);
@@ -1159,6 +1207,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   async function submitUserCard(gross, brkMin, actual) {
     if (lineMismatch) { alert(`Station ${curCode} does not belong to ${saveLine}. Go back to the first page and pick the line and station again.`); return; }
     saveQtyMemory(resQtys, memKey(curCode));
+    rememberHse();
     saveOtherResMemory(otherRes, memKey(curCode));
     if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, operators);
     if (curCode) LS.set(`kmc_sel_${memKey(curCode)}`, selOps);
@@ -1255,6 +1304,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
 
     // save qty memory, custom consumables & station staff on submit
     saveQtyMemory(resQtys, memKey(curCode));
+    rememberHse();
     saveOtherResMemory(otherRes, memKey(curCode));
     if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, operators);
     if (curCode) LS.set(`kmc_sel_${memKey(curCode)}`, selOps);
@@ -1783,12 +1833,12 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
             {ohs && <textarea style={{ ...css.ta, marginTop: 8 }} value={ohsTxt} onChange={e => setOhsTxt(e.target.value)} placeholder="Describe the OHS issue…" />}
           </div>
           <div style={css.fld}>
-            <label style={css.lbl_}>Waste generated</label>
-            <input style={css.inp} value={waste} onChange={e => setWaste(e.target.value)} placeholder="e.g. Used sandpaper, solvent rags, metal offcuts…" />
+            <label style={css.lbl_} htmlFor="tc-waste">Waste generated</label>
+            <input id="tc-waste" style={css.inp} value={waste} onChange={e => { hseTouched.current = true; setWaste(e.target.value); }} placeholder="e.g. Used sandpaper, solvent rags, metal offcuts…" />
           </div>
           <div style={css.fld}>
             <label style={css.lbl_} htmlFor="tc-tools">Tools used</label>
-            <input id="tc-tools" style={css.inp} value={tools} onChange={e => setTools(e.target.value)} placeholder="e.g. Grinder, cordless drill, tape measure" />
+            <input id="tc-tools" style={css.inp} value={tools} onChange={e => { hseTouched.current = true; setTools(e.target.value); }} placeholder="e.g. Grinder, cordless drill, tape measure" />
           </div>
         </div>
 
