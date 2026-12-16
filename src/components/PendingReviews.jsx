@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { cardInWorkScope } from '../data/projectAccess';
+import { isUnitCardProject } from '../data/projectUnits';
 import ThemeSwitch from './ui/ThemeSwitch';
 import { StatTile } from './ui/Charts';
 import { sameStationCode, stationLineOf } from '../data/stations';
@@ -74,7 +76,7 @@ const PAGE = 40;
 const searchText = r => [r.vin, r.stationCode, r.station, r.project, r.busModel, r.line, r.submittedBy, r.reviewer, ...(r.operators || [])].join(' ').toLowerCase();
 const newestFirst = (a, b) => String(b.timestamp).localeCompare(String(a.timestamp));
 
-export default function PendingReviews({ onBack, onToggleTheme = null, theme = 'dark', role = 'supervisor', isProdMgmt = false, assignedStations = null, assignedLines = null, currentUserName = null, catalog = null, embedded = false }) {
+export default function PendingReviews({ onBack, onToggleTheme = null, theme = 'dark', role = 'supervisor', isProdMgmt = false, assignedStations = null, assignedLines = null, currentUserName = null, catalog = null, embedded = false, work = { buses: true, projects: true } }) {
   const isDark = theme === 'dark';
   const bg      = 'transparent';
   const card    = 'var(--bg-card)';
@@ -101,6 +103,9 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
   // director/admin sees everything. Scoped to still-pending items only —
   // already-approved cards don't belong in this queue.
   const scoped = submissions.filter(r => {
+    // Project unit cards go to those on other projects; bus cards to those on buses.
+    if (!cardInWorkScope(r, work)) return false;
+    if (isUnitCardProject(r.project)) return true;
     if (role === 'supervisor' && assignedStations?.length) return assignedStations.some(c => sameStationCode(c, r.stationCode));
     if (role === 'manager' && assignedLines?.length) return assignedLines.includes(stationLineOf(r.stationCode));
     return true;
@@ -110,7 +115,7 @@ export default function PendingReviews({ onBack, onToggleTheme = null, theme = '
 
   // Cards whose project, model and VIN disagree with the VIN register.
   const projectVins = catalog?.projectVins || {};
-  const registerIssue = r => vinProblem(projectVins, r);
+  const registerIssue = r => (isUnitCardProject(r?.project) ? '' : vinProblem(projectVins, r));
 
   const [tab, setTab] = useState('review');
   const [query, setQuery] = useState('');

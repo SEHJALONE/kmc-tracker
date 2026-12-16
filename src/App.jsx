@@ -38,6 +38,8 @@ import ProductionControl from './components/ProductionControl';
 import { properName } from './utils/names';
 import { isMachineShopLead, seesAllJobLines, viewLines, mayWorkOtherLines } from './data/jobOrders';
 import { canReviewCards, isProdMgmt } from './data/roles';
+import { workAccess, cardInWorkScope } from './data/projectAccess';
+import { isUnitCardProject } from './data/projectUnits';
 import { useSubmissionsData } from './hooks/useSubmissionsData';
 import { canManageDrawings } from './drawings/permissions';
 import TabBar, { TabStage } from './components/ui/TabBar';
@@ -301,13 +303,17 @@ export default function App() {
   // Admin-controlled Bus Tracker module access (User Management). Missing
   // key (e.g. never logged in through the new Login flow yet) defaults to
   // allowed, matching the server-side default.
-  const canAccessTracker = localStorage.getItem('kmc_can_access_tracker') !== 'false';
+  const trackerSwitch = localStorage.getItem('kmc_can_access_tracker') !== 'false';
 
   // Supplementary roles on top of the primary `role` (e.g. a supervisor
   // who's also a Cost Estimations Engineer) — additive only, does not
   // change what `role` itself gates elsewhere in the app.
   const roles = (() => { try { return JSON.parse(localStorage.getItem('kmc_roles') || '[]'); } catch { return []; } })();
   const username = localStorage.getItem('kmc_username') || '';
+  // Buses, other projects (chargers, cabinets...) or both: see projectAccess.js.
+  // Someone on other projects only gets no Bus Tracker and no bus work.
+  const work = workAccess(role, roles);
+  const canAccessTracker = trackerSwitch && work.buses;
   const hasCeeAccess = role === 'systemadmin' || role === 'cee' || roles.includes('cee');
   // Type Approvals (VIN register): an additional role, like CEE. The server checks it too.
   const hasTypeApproval = role === 'systemadmin' || role === 'useradmin' || roles.includes('typeapproval');
@@ -320,7 +326,7 @@ export default function App() {
   const jobLines = viewLines(role, myStations, assignedLines);
   const isAdminRole = role === 'systemadmin' || role === 'useradmin';
   // Other (non-bus) projects: admins and the supervisors, managers and directors of those lines.
-  const hasOtherProjects = isAdminRole || seesAllLines || (['supervisor', 'manager', 'director'].includes(role) && jobLines.length > 0);
+  const hasOtherProjects = isAdminRole || seesAllLines || (['supervisor', 'manager', 'director'].includes(role) && (jobLines.length > 0 || work.projects));
   // My job orders: anyone on those lines (and admins).
   const hasMyJobs = isAdminRole || jobLines.length > 0 || roles.includes('otherlines');
   // Work on another line (bus tasks, Travel Cards, job orders): see mayWorkOtherLines.
@@ -374,6 +380,8 @@ export default function App() {
   const homeCounts = {
     openTasks: localOpenTaskCount(username),
     toReview: allCards.filter(c => ['pending_review', 'pending', 'rejected', ''].includes(c.approvalStatus)).filter(c => {
+      if (!cardInWorkScope(c, work)) return false;
+      if (isUnitCardProject(c.project)) return true;
       if (role === 'supervisor' && assignedStations?.length) return assignedStations.some(s => sameStationCode(s, c.stationCode));
       if (role === 'manager' && assignedLines?.length) return assignedLines.includes(stationLineOf(c.stationCode));
       return true;
@@ -399,7 +407,7 @@ export default function App() {
       onSelectPendingReviews={() => setMode('pending-reviews')}
       onSelectAccessRequests={() => setMode('access-requests')}
       onSelectUserManagement={() => setMode('user-management')}
-      onSelectDailyFleetLog={() => setMode('daily-fleet-log')}
+      onSelectDailyFleetLog={work.buses ? () => setMode('daily-fleet-log') : null}
       onSelectCostEstimation={() => setMode('cost-estimation')}
       onSelectMySubmissions={() => setMode('my-submissions')}
       onSelectTypeApprovals={hasTypeApproval ? () => setMode('type-approvals') : null}
@@ -434,7 +442,8 @@ export default function App() {
   );
 
   if (mode === 'other-projects') return (
-    <OtherProjectsPage catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog} currentUserName={currentUserName || ''} onBack={() => setMode('home')} />
+    <OtherProjectsPage catalog={catalog} saveCatalog={saveCatalog} canEditCatalog={canEditCatalog} currentUserName={currentUserName || ''} onBack={() => setMode('home')}
+      canApprove={canReviewCards(role) && work.projects} leadsProjects={work.projects && ['supervisor', 'manager', 'director'].includes(role)} />
   );
 
   if (mode === 'drawings' && canManageDrawings(role, roles)) return (
@@ -470,7 +479,7 @@ export default function App() {
   if ((mode === 'shop-floor' || mode === 'pending-reviews') && hasProductionControl) return (
     <ProductionControl theme={theme} onToggleTheme={toggleTheme} role={role} isProdMgmt={prodMgmt} canReview={reviewsCards}
       shopRole={prodMgmt && !canReviewCards(role) ? 'prodmgmt' : role} assignedStations={assignedStations} assignedLines={assignedLines}
-      currentUserName={currentUserName} catalog={catalogLoaded ? catalog : null} initialTab={mode === 'pending-reviews' ? 'cards' : 'live'}
+      currentUserName={currentUserName} catalog={catalogLoaded ? catalog : null} initialTab={mode === 'pending-reviews' ? 'cards' : 'live'} work={work}
       onBack={() => setMode('home')} />
   );
 
@@ -616,7 +625,11 @@ export default function App() {
           onRefreshCatalog={refreshCatalog}
           lockedCodes={(assignedStations && assignedStations.length) ? assignedStations : (assignedStation ? [assignedStation] : [])}
           canPickLine={canPickLine}
-          initialView={editingSubmission || tcPrefill ? 'legacy' : tcView || 'home'}
+          work={work}
+          canApprove={canReviewCards(role) && work.projects}
+          editSubmission={editingSubmission}
+          onEditSubmit={saveSubmissionEdit}
+          initialView={editingSubmission && isUnitCardProject(editingSubmission.project) ? 'unit-edit' : editingSubmission || tcPrefill ? 'legacy' : tcView || 'home'}
           onHome={() => { setTcPrefill(null); setEditingSubmission(null); setTcView(''); }}
           renderLegacy={({ taskPrefill = null, onCardSubmitted = null, onExit = null, onLegacyJobs = null } = {}) => (
             <TravelCard

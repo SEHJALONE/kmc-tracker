@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { projectTrack, PROJECT_STATES } from '../../data/projectProcess';
-import { projectUnitsSummary, UNIT_STATES } from '../../data/projectUnits';
+import { projectUnitsSummary, UNIT_STATES, runsWithCards, unitCardProjectId } from '../../data/projectUnits';
+import { groupByKra } from '../../data/jobOrders';
+import { useSubmissionsData } from '../../hooks/useSubmissionsData';
 import { StatTile, ColumnChart, SectionHead, grad } from '../ui/Charts';
 import { fmtClock, useNow } from '../TaskRunner';
 
-// Other Projects dashboard. Every project at a glance (how far the whole
-// project is), then one project in detail:
+// Other Projects dashboard. Every project small, under its KRA (how far the
+// whole project is); picking one opens its dashboard:
 //   - tracked unit by unit (chargers, cabinets): each unit ID on the process,
 //     the running clocks, station times against the standard, the bottleneck
 //     and units finished per day
@@ -214,26 +216,20 @@ function JobProject({ track }) {
 
 export default function ProjectDashboard({ processes, register = [], jobData }) {
   const now = useNow(1000);
+  const { submissions } = useSubmissionsData();
   const retired = new Set(register.filter(p => p.active === false).map(p => p.id));
+  const kraOf = id => register.find(r => String(r.id).toUpperCase() === String(id).toUpperCase())?.kra || '';
   const minute = Math.floor(now / 60000);
+  // Unit work counts from the filed cards (timed or filled in after the fact)
+  // and the clocks still running.
+  const runs = useMemo(() => runsWithCards(jobData.runs, submissions), [jobData.runs, submissions]);
   const items = useMemo(() => Object.values(processes || {}).filter(p => !retired.has(p.id)).map(p => (p.independent
-    ? { proc: p, kind: 'units', sum: projectUnitsSummary(p, jobData.runs, Date.now()) }
-    : { proc: p, kind: 'jobs', track: projectTrack(p, jobData.jobOrders, jobData.runs) }))
-    .sort((a, b) => (a.kind === b.kind ? a.proc.id.localeCompare(b.proc.id) : a.kind === 'units' ? -1 : 1)),
+    ? { proc: p, kind: 'units', kra: p.kra || kraOf(p.id), sum: projectUnitsSummary(p, runs, Date.now()) }
+    : { proc: p, kind: 'jobs', kra: p.kra || kraOf(p.id), track: projectTrack(p, jobData.jobOrders, jobData.runs) })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [processes, jobData.jobOrders, jobData.runs, register, minute]);
+  [processes, jobData.jobOrders, runs, register, minute]);
   const [pick, setPick] = useState('');
-  const sel = items.find(i => i.proc.id === pick) || items[0] || null;
-
-  const unitItems = items.filter(i => i.kind === 'units');
-  const totals = {
-    projects: items.length,
-    units: unitItems.reduce((n, i) => n + i.sum.total, 0),
-    done: unitItems.reduce((n, i) => n + i.sum.done, 0),
-    wip: unitItems.reduce((n, i) => n + i.sum.running + i.sum.between, 0),
-    clocks: unitItems.reduce((n, i) => n + i.sum.openRuns.length, 0) + items.filter(i => i.kind === 'jobs').reduce((n, i) => n + i.track.open.length, 0),
-    hours: Math.round(unitItems.reduce((n, i) => n + i.sum.actualHours, 0) * 10) / 10,
-  };
+  const sel = items.find(i => i.proc.id === pick) || null;
 
   if (!items.length) return (
     <div className="kmc-panel" style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>
@@ -241,56 +237,75 @@ export default function ProjectDashboard({ processes, register = [], jobData }) 
     </div>
   );
 
+  // One project, chosen from the list.
+  if (sel) {
+    const cards = submissions.filter(c => unitCardProjectId(c.project) === sel.proc.id);
+    const awaiting = cards.filter(c => c.approvalStatus !== 'approved').length;
+    return (
+      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'minmax(0, 1fr)' }}>
+        <style>{'@keyframes pd-pulse { 50% { opacity: .45; } }'}</style>
+        <div><button className="kmc-btn ghost" onClick={() => setPick('')}>← All projects</button></div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0, fontSize: 20, color: 'var(--text-heading)' }}>{sel.proc.id} · {sel.proc.name}</h2>
+          {sel.kra && <span className="kmc-label">{sel.kra}</span>}
+          {sel.proc.client && <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>for {sel.proc.client}</span>}
+          <span style={{ flex: 1 }} />
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{sel.proc.lines.map(l => l.line).join(' then ')}</span>
+        </div>
+        {sel.kind === 'units' && cards.length > 0 && (
+          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{cards.length} card{cards.length === 1 ? '' : 's'} filed · {cards.length - awaiting} approved · {awaiting} awaiting approval</div>
+        )}
+        {sel.kind === 'units' ? <UnitProject key={sel.proc.id} proc={sel.proc} sum={sel.sum} now={now} /> : <JobProject track={sel.track} />}
+        {sel.kind === 'units' && <SocketBarNote />}
+      </div>
+    );
+  }
+
+  const unitItems = items.filter(i => i.kind === 'units');
+  const totals = {
+    projects: items.length,
+    clocks: unitItems.reduce((n, i) => n + i.sum.openRuns.length, 0) + items.filter(i => i.kind === 'jobs').reduce((n, i) => n + i.track.open.length, 0),
+    hours: Math.round(unitItems.reduce((n, i) => n + i.sum.actualHours, 0) * 10) / 10,
+    finished: items.filter(i => (i.kind === 'units' ? i.sum.total > 0 && i.sum.done === i.sum.total : i.track.state === 'done')).length,
+  };
+  const groups = groupByKra(items.map(i => ({ id: i.proc.id, kra: i.kra, item: i })));
+
+  // Every project, small, under its KRA. Pick one to see its dashboard.
   return (
     <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-      <style>{'@keyframes pd-pulse { 50% { opacity: .45; } }'}</style>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
         <StatTile label="Projects" value={totals.projects} tone="blue" sub={`${unitItems.length} tracked unit by unit`} />
-        <StatTile label="Units" value={totals.units} tone="teal" sub={`${totals.done} finished`} />
-        <StatTile label="Work in progress" value={totals.wip} tone="amber" sub="units started, not finished" />
+        <StatTile label="Finished" value={totals.finished} tone="teal" sub="projects complete" />
         <StatTile label="Running clocks" value={totals.clocks} tone="lime" sub="on every project now" />
-        <StatTile label="Hours worked" value={totals.hours} tone="pink" sub="on units, all time" />
+        <StatTile label="Hours worked" value={totals.hours} tone="pink" sub="on project units, all time" />
       </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
-        {items.map(i => {
-          const active = sel && sel.proc.id === i.proc.id;
-          const pct = i.kind === 'units' ? i.sum.pct : i.track.pct;
-          const color = i.kind === 'units' ? (i.sum.running ? '#10b981' : i.sum.done === i.sum.total && i.sum.total ? '#2563eb' : '#f59e0b') : PROJECT_STATES[i.track.state][1];
-          return (
-            <button key={i.proc.id} type="button" onClick={() => setPick(i.proc.id)} className="kmc-panel"
-              style={{ textAlign: 'left', padding: '12px 14px', cursor: 'pointer', color: 'inherit', font: 'inherit', display: 'grid', gap: 8,
-                border: active ? '2px solid var(--accent-text)' : '1px solid var(--border-subtle)' }}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                {i.proc.image && <img src={i.proc.image} alt="" style={{ width: 54, height: 40, objectFit: 'contain' }} />}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, color: 'var(--accent-text)', fontSize: 13 }}>{i.proc.id}</div>
-                  <div style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.proc.name}</div>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Bar pct={pct} color={color} /><span style={{ fontSize: 12, fontWeight: 700 }}>{pct}%</span></div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                {i.kind === 'units'
-                  ? `${i.sum.done} of ${i.sum.total} ${(i.proc.unitLabel || 'unit').toLowerCase()}s finished · ${i.sum.running + i.sum.between} in progress · ${i.sum.openRuns.length} running`
-                  : `${i.track.done} of ${i.track.total} stations · ${PROJECT_STATES[i.track.state][0].toLowerCase()}`}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {sel && (
-        <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
-            <h2 style={{ margin: 0, fontSize: 20, color: 'var(--text-heading)' }}>{sel.proc.id} · {sel.proc.name}</h2>
-            {sel.proc.client && <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>for {sel.proc.client}</span>}
-            <span style={{ flex: 1 }} />
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{sel.proc.lines.map(l => l.line).join(' then ')}</span>
+      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Pick a project to see its dashboard.</div>
+      {groups.map(g => (
+        <div key={g.kra || '-'} style={{ display: 'grid', gap: 8 }}>
+          <div className="kmc-label">{g.kra || 'No KRA'}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
+            {g.projects.map(({ item: i }) => {
+              const pct = i.kind === 'units' ? i.sum.pct : i.track.pct;
+              const color = i.kind === 'units' ? (i.sum.running ? '#10b981' : i.sum.done === i.sum.total && i.sum.total ? '#2563eb' : '#f59e0b') : PROJECT_STATES[i.track.state][1];
+              return (
+                <button key={i.proc.id} type="button" onClick={() => { setPick(i.proc.id); window.scrollTo(0, 0); }} className="kmc-panel"
+                  style={{ textAlign: 'left', padding: '10px 12px', cursor: 'pointer', color: 'inherit', font: 'inherit', display: 'grid', gap: 6, border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, color: 'var(--accent-text)', fontSize: 12.5 }}>{i.proc.id}</div>
+                    <div style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.proc.name}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Bar pct={pct} color={color} /><span style={{ fontSize: 12, fontWeight: 700 }}>{pct}%</span></div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    {i.kind === 'units'
+                      ? `${i.sum.done} of ${i.sum.total} ${(i.proc.unitLabel || 'unit')}s finished · ${i.sum.openRuns.length} running`
+                      : `${i.track.done} of ${i.track.total} stations · ${PROJECT_STATES[i.track.state][0].toLowerCase()}`}
+                  </div>
+                </button>
+              );
+            })}
           </div>
-          {sel.kind === 'units' ? <UnitProject key={sel.proc.id} proc={sel.proc} sum={sel.sum} now={now} /> : <JobProject track={sel.track} />}
         </div>
-      )}
-      {items.some(i => i.kind === 'units') && <SocketBarNote />}
+      ))}
     </div>
   );
 }

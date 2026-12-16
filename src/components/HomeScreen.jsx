@@ -54,7 +54,7 @@ export default function HomeScreen({
     onSelectDrawings && { name: 'Station Drawings', what: 'Upload and assign to stations', onClick: onSelectDrawings, img: [BUS(2), BUS(3)], tint: '#0369a1' },
     onSelectMyJobs && { name: 'My Job Orders', what: 'Pending jobs on your line', onClick: onSelectMyJobs, img: '/Job order bg.webp', tint: '#0e7490' },
     onSelectJobOrders && { name: 'Job Orders', what: 'Machine Shop cut lists and machines', onClick: onSelectJobOrders, img: '/Job order bg.webp', tint: '#b45309' },
-    onSelectOtherProjects && { name: 'Other Projects', what: 'Non-bus work: Machine Shop, Paint, Parts', onClick: onSelectOtherProjects, img: '/Job order bg.webp', tint: '#7c3aed' },
+    onSelectOtherProjects && { name: 'Other Projects', what: 'Chargers, cabinets and other non-bus work', onClick: onSelectOtherProjects, img: '/Job order bg.webp', tint: '#7c3aed' },
     onSelectTypeApprovals && { name: 'VIN Register', what: "Upload a project's VINs", onClick: onSelectTypeApprovals, img: [BUS(4), BUS(3)], tint: '#4338ca' },
     hasCeeAccess && onSelectCostEstimation && { name: 'Cost Estimation', what: 'Machines, rates, cost report', onClick: onSelectCostEstimation, img: [BUS(4), BUS(2)], tint: '#0f766e' },
     // System admins find access requests, the staff list and performance as tabs of User Management.

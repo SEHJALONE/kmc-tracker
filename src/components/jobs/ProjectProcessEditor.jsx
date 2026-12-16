@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { groupByKra } from '../../data/jobOrders';
 import { JO_LINES, LINE_TINT } from '../../data/jobOrders';
 import { cleanProjectProcess, projectProcessErrors, withProjectProcess, registerRow, needsRegister, makeProjectStation, cleanUnits } from '../../data/projectProcess';
 import { parseUnitList } from '../../data/projectUnits';
@@ -167,6 +168,18 @@ export default function ProjectProcessEditor({ catalog, saveCatalog, jobData, ex
   const [lines, setLines] = useState(() => (project ? cleanProjectProcess(project).lines
     : (registerEntry?.lines || []).filter(l => JO_LINES.includes(l)).map(l => ({ line: l, stations: [] }))));
   const [newLine, setNewLine] = useState('');
+  // A new project may be filed under a project already in the register (for
+  // example one uploaded from the KRA list): it takes that ID, name and KRA.
+  const [fromRegister, setFromRegister] = useState(!!registerEntry);
+  const register = (jobData?.otherProjects || []).filter(r => r.active !== false);
+  const kras = [...new Set(register.map(r => r.kra).filter(Boolean))].sort();
+  const unset = register.filter(r => !existing?.[String(r.id).toUpperCase()]);
+  function pickRegister(id) {
+    const r = register.find(x => x.id === id);
+    if (!r) { setFromRegister(false); return; }
+    setFromRegister(true);
+    setDraft(d => ({ ...d, id: String(r.id).toUpperCase(), name: r.name || d.name, kra: r.kra || d.kra || '', client: r.client || d.client, description: d.description || r.description || '' }));
+  }
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const unitMode = !!draft.independent;
@@ -238,13 +251,29 @@ export default function ProjectProcessEditor({ catalog, saveCatalog, jobData, ex
             </select>
           </div>
         )}
+        {isNew && !registerEntry && unset.length > 0 && (
+          <div style={{ maxWidth: 520 }}>
+            <label style={label} htmlFor="pp-register">File under a project in the register (optional)</label>
+            <select id="pp-register" style={inp} value={fromRegister ? draft.id : ''} onChange={e => pickRegister(e.target.value)}>
+              <option value="">A new project ID</option>
+              {groupByKra(unset).map(g => (
+                <optgroup key={g.kra || '-'} label={g.kra || 'No KRA'}>
+                  {g.projects.map(r => <option key={r.id} value={String(r.id).toUpperCase()}>{r.id} · {r.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
           <div>
             <label style={label} htmlFor="pp-id">Project ID</label>
-            <input id="pp-id" style={inp} value={draft.id} disabled={!isNew || !!registerEntry} onChange={e => set({ id: e.target.value.toUpperCase() })} placeholder="e.g. PRJ-001" />
+            <input id="pp-id" style={inp} value={draft.id} disabled={!isNew || fromRegister} onChange={e => set({ id: e.target.value.toUpperCase() })} placeholder="e.g. PRJ-001" />
           </div>
           <div><label style={label} htmlFor="pp-name">Name</label><input id="pp-name" style={inp} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="e.g. Steel water tank" /></div>
           <div><label style={label} htmlFor="pp-client">Client (optional)</label><input id="pp-client" style={inp} value={draft.client} onChange={e => set({ client: e.target.value })} /></div>
+          <div><label style={label} htmlFor="pp-kra">Key result area (KRA)</label>
+            <input id="pp-kra" style={inp} list="pp-kras" value={draft.kra || ''} onChange={e => set({ kra: e.target.value })} placeholder="e.g. 4. Product Development" />
+            <datalist id="pp-kras">{kras.map(k => <option key={k} value={k} />)}</datalist></div>
           {unitMode && <div><label style={label} htmlFor="pp-unit">Units are called</label><input id="pp-unit" style={inp} value={draft.unitLabel || ''} onChange={e => set({ unitLabel: e.target.value })} placeholder="e.g. CIN, serial" /></div>}
         </div>
         <div><label style={label} htmlFor="pp-desc">Description (optional)</label><input id="pp-desc" style={inp} value={draft.description} onChange={e => set({ description: e.target.value })} /></div>

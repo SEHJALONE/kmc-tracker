@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { normalizeProjectProcesses } from '../../data/projectProcess';
-import { flatStations, projectRuns, unitJobId, unitTrack, UNIT_STATES } from '../../data/projectUnits';
+import { flatStations, projectRuns, unitJobId, unitTrack, UNIT_STATES, unitCardProject } from '../../data/projectUnits';
 import { expectedEndFor } from '../TaskRunner';
 import GlossButton from '../ui/GlossButton';
 
 // Start work on one unit of a project tracked unit by unit (a charger by its
 // CIN, a cabinet by its serial). Pick the project, the unit and the station
 // (the next one not done is chosen for you); the standard time is filled in
-// from the process and may be changed. The run is an ordinary Start/End task
-// and closes straight away, with no bus card.
+// from the process and may be changed. The run is an ordinary Start/End task;
+// Close opens the project card (UnitCard), which goes for approval.
 
 const label = { display: 'block', fontSize: 10, fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 };
 const inp = { width: '100%', padding: '9px 11px', borderRadius: 10, border: '1px solid var(--input-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', fontFamily: 'inherit' };
@@ -50,7 +50,7 @@ export default function ProjectUnitStart({ catalog, runs = [], openTasks = [], o
     const designedMin = Number(designed) || 0;
     const acts = st.activities?.length ? st.activities : [st.name || st.code];
     onStart({
-      project: `${proc.id} · ${proc.name}`, busModel: listed?.variant || '', vin: unitId, vins: [unitId],
+      project: unitCardProject(proc), busModel: listed?.variant || '', vin: unitId, vins: [unitId],
       line: st.line, station: st.name ? `${st.code}: ${st.name}` : st.code, stationCode: st.code,
       designedMin, startedAt, expectedEnd: expectedEndFor(startedAt, designedMin),
       jobOrderId: unitJobId(proc.id), activities: acts.map(name => ({ name, doneAt: '', added: true })),

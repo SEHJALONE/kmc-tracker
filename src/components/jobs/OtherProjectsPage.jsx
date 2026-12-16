@@ -1,4 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
+import UnitCard from './UnitCard';
+import { unitProjects } from './ProjectUnitStart';
+import { useSubmissionsData } from '../../hooks/useSubmissionsData';
 import {
   JO_LINES, LINE_TINT, MACHINE_SHOP_LINE, PROJECT_TEMPLATE_ROWS, PROJECT_COLUMNS, parseProjectsCsv, downloadCsv, projectRow,
   cutListKey, isOtherJob, jobLine, jobHeading, jobProgress, stateLabel, JOB_STATES, isActivityJob, groupBySpec,
@@ -266,7 +269,30 @@ function ProjectsTab({ jobData }) {
   );
 }
 
-export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog = false, currentUserName = '', onBack }) {
+// Past work for the Legacy tab: a project unit (filled in on the project card,
+// which goes for approval) or a job-order run.
+function LegacyTab({ catalog, jobData, currentUserName, canApprove, onExit }) {
+  const { submissions, editSubmission } = useSubmissionsData();
+  const hasUnits = unitProjects(catalog).length > 0;
+  const [kind, setKind] = useState(hasUnits ? 'unit' : 'job');
+  const [n, setN] = useState(0);
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      {hasUnits && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className={`kmc-btn${kind === 'unit' ? ' primary' : ''}`} onClick={() => setKind('unit')}>Project unit</button>
+          <button className={`kmc-btn${kind === 'job' ? ' primary' : ''}`} onClick={() => setKind('job')}>Job order run</button>
+        </div>
+      )}
+      {kind === 'unit'
+        ? <UnitCard key={n} catalog={catalog} runs={jobData.runs} cards={submissions} currentUserName={currentUserName} canApprove={canApprove}
+            onSaveEdit={editSubmission} onFiled={() => jobData.refresh()} onExit={() => setN(x => x + 1)} />
+        : <LegacyJobRuns catalog={catalog} currentUserName={currentUserName} onExit={onExit} />}
+    </div>
+  );
+}
+
+export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog = false, currentUserName = '', onBack, canApprove = false, leadsProjects = false }) {
   const jobData = useJobData();
   const processes = useMemo(() => normalizeProjectProcesses(catalog?.projectProcesses), [catalog]);
   const [tab, setTab] = useState(TABS[0].id);
@@ -277,7 +303,7 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       <button className="kmc-btn" onClick={onBack} style={{ marginBottom: 16 }}>← Home</button>
       <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Chargers, cabinets and other non-bus work</div>
       <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24, letterSpacing: '-0.01em', margin: '2px 0 14px', color: 'var(--text-heading)' }}>Other projects</h1>
-      {!manage.length && !firstLoad(jobData) && (
+      {!manage.length && !leadsProjects && !firstLoad(jobData) && (
         <div className="kmc-panel" style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12 }}>
           View only: setting up projects and job orders needs a supervisor of the Machine Shop, Paint Shop or Parts Making, or an admin. You can still fill in legacy jobs for your own line.
         </div>
@@ -303,7 +329,7 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       {tab === 'Cut lists' && (msProjects.length
         ? <CutListsTab key={msProjects.length} jobData={jobData} choices={msProjects.map(p => ({ key: cutListKey(p.id), label: `${p.id} · ${p.name}` }))} canEdit={manage.includes(MACHINE_SHOP_LINE)} />
         : <div className="kmc-panel" style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>Add a project for the Machine Shop under Projects first.</div>)}
-      {tab === 'Legacy' && <LegacyJobRuns catalog={catalog} currentUserName={currentUserName} onExit={() => setTab(TABS[0].id)} />}
+      {tab === 'Legacy' && <LegacyTab catalog={catalog} jobData={jobData} currentUserName={currentUserName} canApprove={canApprove} onExit={() => setTab(TABS[0].id)} />}
       </TabStage>
     </div>
   );

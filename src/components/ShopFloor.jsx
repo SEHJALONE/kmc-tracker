@@ -66,7 +66,7 @@ const SHOP_TABS = [
   { id: 'reports', label: 'Station reports', short: 'Reports', icon: 'report' },
 ];
 
-export default function ShopFloor({ role, assignedStations, assignedLines, onBack, catalog = null, embedded = false, section = null }) {
+export default function ShopFloor({ role, assignedStations, assignedLines, onBack, catalog = null, embedded = false, section = null, work = { buses: true, projects: true } }) {
   const [tasks, setTasks] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -90,7 +90,8 @@ export default function ShopFloor({ role, assignedStations, assignedLines, onBac
     return () => clearInterval(id);
   }, [load, section]);
 
-  const shown = tasks.filter(t => all || inScope(t, scope));
+  // Project units show to those on other projects; bus work to those on buses, in their scope.
+  const shown = tasks.filter(t => (isUnitRun(t) ? work.projects : work.buses && (all || inScope(t, scope))));
   const open = shown.filter(t => t.status === 'open');
   const closed = shown.filter(t => t.status === 'closed').sort((a, b) => new Date(b.closedAt) - new Date(a.closedAt));
   const watched = watching && tasks.find(t => t.id === watching);

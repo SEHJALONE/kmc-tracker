@@ -6,9 +6,9 @@
 export const PROJECT_TEMPLATES = [
   {
     key: 'c6-180kw-charger',
-    label: 'C6 180 kW DC fast charger (parts integration and end of line)',
+    label: 'DC fast charger (parts integration and end of line)',
     process: {
-      name: 'C6 180 kW DC Fast Charger', unitLabel: 'CIN', independent: true,
+      name: 'DC Fast Chargers', unitLabel: 'CIN', independent: true,
       description: 'Built from the KD kit in the build spaces, then validated in the end of line bays. Standard times are engineering targets: edit them as the time study firms them up.',
       lines: [
         {

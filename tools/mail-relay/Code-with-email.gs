@@ -261,8 +261,12 @@ function doPost(e) {
         writeOverrunCauses(ss, data, id);
       }
       writeOperators(ss, data, id);
-      writeProjects(ss, data);
-      writeTrackerLog(trackerSs, data, id);
+      // A project unit card (charger, cabinet...) is not a bus: it has no place
+      // in the bus project list or the bus tracker log.
+      if (!isUnitCard_(data)) {
+        writeProjects(ss, data);
+        writeTrackerLog(trackerSs, data, id);
+      }
 
       return response({ status: "ok", id });
     } finally {
@@ -861,12 +865,17 @@ function correctLine_(line, code, busModel) {
   return family + " — " + kind;
 }
 
+// Cards for projects tracked unit by unit carry the project as "PU:<id> · <name>".
+// They run on lines of their own, so their line is never "corrected" from the
+// station code (E01-01 on a charger is not Electrophoresis).
+function isUnitCard_(d) { return /^PU:/.test(String(d && d.project || "")); }
+
 function writeSubmission(ss, d, id) {
   const sh = getOrCreate(ss, "submissions", SUBMISSION_HEADERS);
   const down = downtimeOf_(d);
   appendRecords_(sh, SUBMISSION_HEADERS, [{
     record_id: id, timestamp: d.timestamp, bus_model: d.busModel, project: d.project, vin: d.vin,
-    production_line: correctLine_(d.line, d.stationCode, d.busModel), station: d.station, station_code: d.stationCode,
+    production_line: isUnitCard_(d) ? d.line : correctLine_(d.line, d.stationCode, d.busModel), station: d.station, station_code: d.stationCode,
     hse_resources: d.hseResources || 0, clock_in: d.clockIn, clock_out: d.clockOut,
     actual_time_min: d.actualTime, gross_time_min: Number(d.grossTime) || "", break_min: Number(d.breakMinutes) || 0,
     designed_time_min: d.designedTime,
@@ -1029,7 +1038,7 @@ function updateSubmission_(d, actor) {
   if (!d.recordId) return response({ status: "error", message: "missing-record-id" });
   d = Object.assign({}, d);
   delete d.session;
-  if (d.line !== undefined && d.stationCode) d.line = correctLine_(d.line, d.stationCode, d.busModel);
+  if (d.line !== undefined && d.stationCode && !isUnitCard_(d)) d.line = correctLine_(d.line, d.stationCode, d.busModel);
   const isReviewer = CARD_REVIEW_ROLES.indexOf(actor.role) > -1;
   const completer = !isReviewer && isProdMgmt_(actor);
   const ss = SpreadsheetApp.openById(TRACKER_SHEET_ID);
@@ -2834,6 +2843,11 @@ function manageLines_(user) {
   return joLineScope_(me.assignedStations, me.assignedLines);   // their own lines only
 }
 function canManageLine_(user, line) { return manageLines_(user).indexOf(line) > -1; }
+// Supervisors, managers and directors given Other Projects access lead that work.
+function leadsOtherProjects_(user) {
+  if (!user || ["supervisor", "manager", "director"].indexOf(user.role) < 0) return false;
+  return hasExtraRole_(user.username, "otherprojects") || hasExtraRole_(user.username, "projectsonly");
+}
 function canManageJobs_(user) { return canManageLine_(user, "Machine Shop"); }
 const lineError_ = function (line) { return line === "Machine Shop" ? "not-machine-shop-supervisor" : "not-line-supervisor"; };
 
@@ -3114,7 +3128,7 @@ function commentJobOrder_(params) {
 function saveOtherProjects_(params) {
   const user = verifySession_(params.session);
   if (!user) return response({ status: "error", message: "unauthorized" });
-  if (!manageLines_(user).length) return response({ status: "error", message: "not-line-supervisor" });
+  if (!manageLines_(user).length && !leadsOtherProjects_(user)) return response({ status: "error", message: "not-line-supervisor" });
   let d;
   try { d = JSON.parse(params.payload || "{}"); } catch (err) { return response({ status: "error", message: "bad-json" }); }
   const rows = Array.isArray(d.projects) ? d.projects.slice(0, 500) : [];
@@ -3129,8 +3143,14 @@ function saveOtherProjects_(params) {
       const name = joClip_(r.name, 120);
       if (!/^[A-Z0-9][A-Z0-9._\/-]*$/.test(id) || !name) { out.invalid.push(id || name || "(blank)"); return; }
       const lines = (Array.isArray(r.lines) ? r.lines : []).filter(function (l) { return JO_LINES.indexOf(l) > -1; });
-      const rec = { id: id, name: name, kra: joClip_(r.kra, 160), client: joClip_(r.client, 120), description: joClip_(r.description, 500),
-        lines: lines.length ? lines : JO_LINES.slice(), active: r.active !== false, updatedBy: user.username, updatedAt: now };
+      // A project tracked unit by unit runs on lines of its own and may take no
+      // job orders at all, so it keeps an empty list.
+      const unitTracked = r.unitTracked === true;
+      const rec = { id: id, name: name, client: joClip_(r.client, 120), description: joClip_(r.description, 500),
+        lines: lines.length || unitTracked ? lines : JO_LINES.slice(), unitTracked: unitTracked, active: r.active !== false, updatedBy: user.username, updatedAt: now };
+      // The KRA is kept when the row sent does not name one (a project saved
+      // from the process editor must not lose the KRA it was uploaded under).
+      if (r.kra !== undefined) rec.kra = joClip_(r.kra, 160);
       let k = -1;
       list.forEach(function (p, i) { if (String(p.id).toUpperCase() === id) k = i; });
       if (k > -1) { list[k] = Object.assign({}, list[k], rec); out.updated.push(id); }

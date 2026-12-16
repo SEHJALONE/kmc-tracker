@@ -32,10 +32,10 @@ describe('project tracked unit by unit: the process', () => {
     expect(p.units).toBeUndefined();
   });
 
-  it('flags bad and repeated unit IDs, and is not put in the job-order register', () => {
+  it('flags bad and repeated unit IDs, and is registered with no job-order lines', () => {
     const errs = projectProcessErrors({ ...proc, units: [{ id: 'A 1' }, { id: 'B' }, { id: 'b' }] });
     expect(errs.join(' ')).toMatch(/Listed twice: B/);
-    expect(needsRegister(proc)).toBe(false);
+    expect(needsRegister(proc)).toBe(true);
     expect(registerRow(proc).lines).toEqual([]);
     expect(needsRegister(cleanProjectProcess({ ...proc, lines: [...proc.lines, { line: 'Paint Shop', stations: [{ code: 'P1' }] }] }))).toBe(true);
   });

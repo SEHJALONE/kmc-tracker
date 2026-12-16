@@ -75,6 +75,7 @@ export function cleanProjectProcess(input) {
   const image = typeof x.image === 'string' && /^data:image\/(png|webp|jpeg);base64,/.test(x.image) ? x.image : '';
   return {
     id: clip(x.id, 40).toUpperCase(), name: clip(x.name, 120), client: clip(x.client, 120), description: clip(x.description, 500),
+    ...(clip(x.kra, 160) ? { kra: clip(x.kra, 160) } : {}),
     lines, image, updatedBy: clip(x.updatedBy, 80), updatedAt: clip(x.updatedAt, 40),
     ...(independent ? { independent: true, unitLabel: clip(x.unitLabel, 30), units: cleanUnits(x.units) } : {}),
   };
@@ -151,8 +152,14 @@ export function mergeProjectProcesses(live, local) {
 // The register row (saveOtherProjects_) for a process.
 // A project on its own lines only has none of the job-order lines: it is not
 // put in the register (isRegistered), so job orders are never filed under it.
-export const registerRow = p => ({ id: p.id, name: p.name, client: p.client || '', description: p.description || '', lines: p.lines.map(l => l.line).filter(l => JO_LINES.includes(l)) });
-export const needsRegister = p => !p.independent || p.lines.some(l => JO_LINES.includes(l.line));
+// The register row for a project. Every project is registered, so it sits under
+// its key result area (KRA) with the rest; one tracked unit by unit keeps only
+// the job-order lines it uses (often none). The KRA is sent only when set, so
+// saving never clears the KRA a project was uploaded under.
+export const registerRow = p => ({ id: p.id, name: p.name, client: p.client || '', description: p.description || '',
+  lines: p.lines.map(l => l.line).filter(l => JO_LINES.includes(l)),
+  ...(p.kra ? { kra: p.kra } : {}), ...(p.independent ? { unitTracked: true } : {}) });
+export const needsRegister = () => true;
 
 // Fit a picture inside the card box, keeping its shape and never enlarging it.
 export function fitWithin(width, height, box = PROJECT_IMAGE_BOX) {

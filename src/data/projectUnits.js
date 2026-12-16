@@ -18,6 +18,29 @@ export const unitJobId = projectId => `${UNIT_JOB_PREFIX}${String(projectId || '
 export const isUnitRun = r => String(r?.jobOrderId || '').startsWith(UNIT_JOB_PREFIX);
 export const unitProjectOf = r => (isUnitRun(r) ? String(r.jobOrderId).slice(UNIT_JOB_PREFIX.length) : '');
 
+// A Travel Card for a project unit carries the project as "PU:<id> · <name>".
+export const isUnitCardProject = project => String(project || '').startsWith(UNIT_JOB_PREFIX);
+export const unitCardProject = (proc) => `${unitJobId(proc?.id)} · ${String(proc?.name || '').trim()}`.slice(0, 160);
+export const unitCardProjectId = project => (isUnitCardProject(project) ? String(project).slice(UNIT_JOB_PREFIX.length).split(' · ')[0].trim() : '');
+// How a unit card's project reads on screen: the name, without the prefix.
+export const unitCardLabel = project => (isUnitCardProject(project) ? String(project).split(' · ').slice(1).join(' · ') || unitCardProjectId(project) : String(project || ''));
+
+// Filed cards for project units, read as closed runs, so the dashboard counts
+// work that was filled in after the fact (legacy) as well as timed work.
+// Runs closed without a card (before cards were needed) still count, unless a
+// card covers the same unit and station.
+export function runsWithCards(runs = [], cards = []) {
+  const fromCards = (cards || []).filter(c => isUnitCardProject(c.project)).map(c => ({
+    id: `card:${c.recordId}`, jobOrderId: unitJobId(unitCardProjectId(c.project)), status: 'closed',
+    vin: c.vin, line: c.line, stationCode: c.stationCode, station: c.station,
+    startedAt: c.clockIn, closedAt: c.clockOut, ownerName: c.submittedBy || (c.operators || [])[0] || '',
+    designedMin: Number(c.designedTime) || 0, approvalStatus: c.approvalStatus || 'pending_review', recordId: c.recordId, card: true,
+  }));
+  const covered = new Set(fromCards.map(r => `${r.jobOrderId}|${up(r.vin)}|${up(r.stationCode)}`));
+  const keep = (runs || []).filter(r => r.status === 'open' || !isUnitRun(r) || !covered.has(`${r.jobOrderId}|${up(r.vin)}|${up(r.stationCode)}`));
+  return [...keep, ...fromCards];
+}
+
 const up = v => String(v == null ? '' : v).trim().toUpperCase();
 const toDate = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d : null; };
 const netMin = (a, b) => { const s = toDate(a), e = toDate(b); return s && e ? workingMinutes(s, e).net : 0; };

@@ -13,6 +13,8 @@ import GlossButton from './ui/GlossButton';
 import LegacyJobRuns from './jobs/LegacyJobRuns';
 import { unseenComments } from './jobs/JobComments';
 import ProjectUnitStart, { unitProjects } from './jobs/ProjectUnitStart';
+import UnitCard from './jobs/UnitCard';
+import { isUnitRun, unitCardLabel, runsWithCards } from '../data/projectUnits';
 
 // What tapping "Travel Card" opens: the two ways to fill a card on top, then the
 // person's own numbers and their open (not yet closed) Start/End tasks.
@@ -24,6 +26,11 @@ import ProjectUnitStart, { unitProjects } from './jobs/ProjectUnitStart';
 //   Job orders   the open job orders on this person's lines (bus and other
 //                projects), with supervisors' comments; Start runs one. Runs on
 //                other projects close straight away (no bus card to fill).
+//   Project work units of projects tracked unit by unit (chargers, cabinets):
+//                Start times a unit, Close opens the project card (info,
+//                activities, downtime, approval), past work is filled in the
+//                same card. For people on other projects only, START and LEGACY
+//                are for project units, not buses.
 
 const PENDING = ['pending_review', 'pending', ''];
 
@@ -102,7 +109,7 @@ function OpenTaskRibbon({ n, task, now, onOpen, onClose }) {
         {task.synced === false && <span style={{ fontSize: 11, color: 'var(--warning-color)' }}>saved on this device</span>}
       </div>
       <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {isOtherTask(task) ? task.project : task.busModel} · <span style={{ fontFamily: 'inherit' }}>{(task.vins && task.vins.length > 1) ? `${task.vins.length} VINs` : task.vin}</span> · started {fmtTime(task.startedAt)}
+        {isOtherTask(task) ? unitCardLabel(task.project) : task.busModel} · <span style={{ fontFamily: 'inherit' }}>{(task.vins && task.vins.length > 1) ? `${task.vins.length} VINs` : task.vin}</span> · started {fmtTime(task.startedAt)}
       </div>
       <div className="kmc-track" style={{ height: 8, marginTop: 8, maxWidth: 320 }} title={`${done} of ${acts.length} activities`}>
         <div className="kmc-fill" style={{ height: '100%', width: `${acts.length ? (done / acts.length) * 100 : 0}%`, background: grad('lime', 90) }} />
@@ -113,7 +120,8 @@ function OpenTaskRibbon({ n, task, now, onOpen, onClose }) {
 
 const STATUS = { pending_review: ['Pending', 'amber'], pending: ['Review', 'amber'], rejected: ['Rework', 'red'], approved: ['Approved', 'lime'] };
 
-export default function TravelCardHub({ username, currentUserName, catalog, catalogLoaded = false, onRefreshCatalog = null, lockedCodes = [], initialView = 'home', renderLegacy, onHome = null, canPickLine = false }) {
+export default function TravelCardHub({ username, currentUserName, catalog, catalogLoaded = false, onRefreshCatalog = null, lockedCodes = [], initialView = 'home', renderLegacy, onHome = null, canPickLine = false,
+  work = { buses: true, projects: false, projectsOnly: false }, canApprove = false, editSubmission = null, onEditSubmit = null }) {
   const tasks = useTravelTasks(username);
 
   // Fresh catalog whenever the Travel Card opens, so Edit Catalog changes made
@@ -158,6 +166,8 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
   // the run is closed as it is (times and ticked activities stay on the job order).
   const closeTask = t => {
     if (!isOtherTask(t)) { go({ kind: 'close', id: t.id, endedAt: new Date().toISOString() }); return; }
+    // A project unit closes into its own card, which goes for approval.
+    if (isUnitRun(t)) { go({ kind: 'unit-card', id: t.id, endedAt: new Date().toISOString() }); return; }
     const done = (t.activities || []).filter(a => a.doneAt).length;
     if (!window.confirm(`Close this run on ${t.jobOrderId}? ${done} of ${(t.activities || []).length} ticked. The clock stops now.`)) return;
     tasks.close(t.id);
@@ -182,10 +192,22 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
 
   if (view.kind === 'units') return (
     <div className="tch"><style>{css}</style>{back}
-      <ProjectUnitStart catalog={catalog} runs={jobData.runs} openTasks={tasks.openTasks} onBack={home}
+      <ProjectUnitStart catalog={catalog} runs={runsWithCards(jobData.runs, submissions)} openTasks={tasks.openTasks} onBack={home}
         onStart={fields => { const t = tasks.start({ ...fields, ownerName: currentUserName || '' }); go({ kind: 'task', id: t.id }); }} />
     </div>
   );
+
+  if (view.kind === 'unit-card' || view.kind === 'unit-legacy' || view.kind === 'unit-edit') {
+    const task = view.kind === 'unit-card' && current ? { ...current, endedAt: view.endedAt } : null;
+    const editCard = view.kind === 'unit-edit' ? editSubmission : null;
+    return (
+      <div className="tch"><style>{css}</style>{back}
+        <UnitCard key={`${view.kind}-${view.id || ''}`} catalog={catalog} runs={jobData.runs} cards={submissions} currentUserName={currentUserName || ''}
+          canApprove={canApprove} task={task} editCard={editCard} onSaveEdit={onEditSubmit} onExit={home}
+          onFiled={(_sub, t) => { if (t?.id) tasks.close(t.id); jobData.refresh(); }} />
+      </div>
+    );
+  }
 
   if (view.kind === 'close' && current) {
     const prefill = { taskId: current.id, ...current, endedAt: view.endedAt };
@@ -225,13 +247,14 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
     <div className="tch"><style>{css}</style>
       <div className="tch-hero">
         <div className="kmc-panel tch-choice">
-          <GlossButton tone="red" text="START" sub="/ END" live={stats.open > 0} onClick={() => go({ kind: 'new' })} aria-label="Start a station task">
+          <GlossButton tone="red" text="START" sub="/ END" live={stats.open > 0} onClick={() => go({ kind: work.projectsOnly ? 'units' : 'new' })} aria-label={work.projectsOnly ? 'Start work on a project unit' : 'Start a station task'}>
             {stats.open > 0 && <span className="tch-orb-badge" title={`${stats.open} open`}>{stats.open}</span>}
           </GlossButton>
           <div>
             <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Live timing</div>
-            <h3>Start a station task</h3>
-            <p>Press Start when the work begins. A clock runs while you tick activities off, and Close fills the card with your start and end times. Run as many as you need at once.</p>
+            <h3>{work.projectsOnly ? 'Start work on a project unit' : 'Start a station task'}</h3>
+            <p>{work.projectsOnly ? 'Pick the unit; the next station is picked for you. A clock runs while you tick activities off, and Close opens the card for approval.'
+              : 'Press Start when the work begins. A clock runs while you tick activities off, and Close fills the card with your start and end times. Run as many as you need at once.'}</p>
             <div className="tch-steps">
               <span className="kmc-chip"><b style={{ background: grad('red') }}>1</b><span>Start</span></span>
               <span className="kmc-chip"><b style={{ background: grad('amber') }}>2</b><span>Tick activities</span></span>
@@ -240,11 +263,12 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
           </div>
         </div>
         <div className="kmc-panel tch-choice">
-          <GlossButton tone="teal" text="LEGACY" onClick={() => go({ kind: 'legacy' })} aria-label="Fill a legacy travel card" />
+          <GlossButton tone="teal" text="LEGACY" onClick={() => go({ kind: work.projectsOnly ? 'unit-legacy' : 'legacy' })} aria-label={work.projectsOnly ? 'Fill in past project work' : 'Fill a legacy travel card'} />
           <div>
             <div className="kmc-label">After the fact</div>
             <h3>Fill a past card</h3>
-            <p>The original travel card form, for old or missed cards where you enter the clock-in time yourself.</p>
+            <p>{work.projectsOnly ? 'Past or missed work on a project unit: enter the clock in and out yourself, then send it for approval.'
+              : 'The original travel card form, for old or missed cards where you enter the clock-in time yourself.'}</p>
             <div className="tch-steps">
               <span className="kmc-chip"><span>This week</span><b style={{ background: grad('teal') }}>{stats.thisWeek}</b></span>
               <span className="kmc-chip"><span>All time</span><b style={{ background: grad('blue') }}>{loading && !mine.length ? '…' : stats.total}</b></span>
@@ -253,7 +277,7 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
         </div>
       </div>
 
-      <div className="kmc-panel tch-jobs">
+      {!work.projectsOnly && <div className="kmc-panel tch-jobs">
         <div style={{ flex: 1, minWidth: 240 }}>
           <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Job orders · {jobLines.join(', ')}</div>
           <h3>My job orders</h3>
@@ -267,19 +291,22 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
           <button className="kmc-btn primary" onClick={() => go({ kind: 'jobs' })}>Open job orders</button>
           <button className="kmc-btn" onClick={() => legacyJobs('')}>Legacy job order</button>
         </div>
-      </div>
+      </div>}
 
-      {unitProjects(catalog).length > 0 && (
+      {work.projects && !work.projectsOnly && unitProjects(catalog).length > 0 && (
         <div className="kmc-panel tch-jobs">
           <div style={{ flex: 1, minWidth: 240 }}>
-            <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Project work · {unitProjects(catalog).map(p => p.name).join(', ')}</div>
+            <div className="kmc-label" style={{ color: 'var(--accent-text)' }}>Project work</div>
             <h3>Work on a project unit</h3>
-            <p>Chargers, cabinets and other projects tracked unit by unit, apart from the buses. Pick the unit, the station is picked for you.</p>
+            <p>Projects tracked unit by unit, apart from the buses. Pick the unit and the station is picked for you; each card goes for approval.</p>
           </div>
           <div className="tch-steps">
-            <span className="kmc-chip"><span>Running</span><b style={{ background: grad('lime') }}>{tasks.openTasks.filter(t => String(t.jobOrderId || '').startsWith('PU:')).length}</b></span>
+            <span className="kmc-chip"><span>Running</span><b style={{ background: grad('lime') }}>{tasks.openTasks.filter(isUnitRun).length}</b></span>
           </div>
-          <button className="kmc-btn primary" onClick={() => go({ kind: 'units' })}>Start unit work</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="kmc-btn primary" onClick={() => go({ kind: 'units' })}>Start unit work</button>
+            <button className="kmc-btn" onClick={() => go({ kind: 'unit-legacy' })}>Fill in past work</button>
+          </div>
         </div>
       )}
 
@@ -291,7 +318,7 @@ export default function TravelCardHub({ username, currentUserName, catalog, cata
         <StatTile label="Hours this month" value={stats.hoursMonth} tone="teal" sub="working time on your cards" />
         <StatTile label="Cards filed" value={loading && !mine.length ? '…' : stats.total} tone="blue" sub={`${stats.thisWeek} this week`} />
         <StatTile label="Over designed time" value={stats.overDesigned} tone="pink" sub={`of ${stats.total} cards`} />
-        <StatTile label="Buses worked on" value={stats.buses} tone="lime" sub="different VINs" />
+        <StatTile label={work.projectsOnly ? 'Units worked on' : 'Buses worked on'} value={stats.buses} tone="lime" sub={work.projectsOnly ? 'different unit IDs' : 'different VINs'} />
         <StatTile label="Reminders" value={tasks.syncError === null ? 'CHECKING' : !tasks.syncError ? 'ON' : outdated ? 'NOT SET UP' : 'OFFLINE'} tone={tasks.syncError ? 'amber' : 'lime'}
           valueColor={tasks.syncError ? 'var(--warning-color)' : undefined}
           sub={tasks.syncError === null ? 'asking the server…' : !tasks.syncError ? 'at expected end, then every 6 h' : outdated ? 'server script needs updating' : 'tasks saved on this device only'} />

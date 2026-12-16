@@ -303,6 +303,20 @@ function cardApproverEmails_(stationCode, lineId, submitter) {
   return out.length ? out : mailRecipients_(ADMIN_NOTIFICATION_EMAILS || MAIL_FROM).valid;
 }
 
+// Cards for projects tracked unit by unit (chargers, cabinets) go to the
+// supervisors and managers given Other Projects access.
+function projectApproverEmails_(submitter) {
+  const seen = {}, out = [];
+  allUsers_().forEach(function (u) {
+    if (!u.email || !MAIL_EMAIL_RE.test(u.email)) return;
+    if (String(u.username).toLowerCase() === String(submitter || "").toLowerCase()) return;
+    const extra = Array.isArray(u.roles) ? u.roles : [];
+    const ok = ["supervisor", "manager"].indexOf(u.role) > -1 && (extra.indexOf("otherprojects") > -1 || extra.indexOf("projectsonly") > -1);
+    if (ok && !seen[u.email.toLowerCase()]) { seen[u.email.toLowerCase()] = true; out.push(u.email); }
+  });
+  return out.length ? out : mailRecipients_(ADMIN_NOTIFICATION_EMAILS || MAIL_FROM).valid;
+}
+
 function notifyCardSubmitted_(params) {
   const user = verifySession_(params.session);
   if (!user) return mailError_("unauthorized");
@@ -320,7 +334,7 @@ function notifyCardSubmitted_(params) {
   const timeRow = d.designedTime ? e(d.actualTime) + " min of " + e(d.designedTime) + " min designed" : e(d.actualTime) + " min";
   const summary = mailTable_([
     ["Project", e(d.project)],
-    ["Bus", e(d.busModel) + " · " + e(d.vin), "font-family:monospace;"],
+    [/^PU:/.test(String(d.project || "")) ? "Unit" : "Bus", e(d.busModel) + " · " + e(d.vin), "font-family:monospace;"],
     ["Line", e(d.line)],
     ["Station", e(d.station || d.stationCode)],
     ["Operators", e((d.operators || []).join(", "))],
@@ -332,7 +346,7 @@ function notifyCardSubmitted_(params) {
   ]);
   const subjectTail = String(d.stationCode || "") + " · " + String(d.vin || "").slice(0, 40);
 
-  const approvers = cardApproverEmails_(d.stationCode, d.lineId, user.username);
+  const approvers = /^PU:/.test(String(d.project || "")) ? projectApproverEmails_(user.username) : cardApproverEmails_(d.stationCode, d.lineId, user.username);
   if (!approvers.length) return response({ status: "ok", approvers: 0 });
   try {
     mailSend_({

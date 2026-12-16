@@ -12,6 +12,8 @@ export const ROLES = [
   { value: 'cadeng', label: 'CAD Engineer', color: '#0369a1', desc: 'Uploads and calibrates station drawings' },
   { value: 'typeapproval', label: 'Type Approvals', color: '#4338ca', desc: 'Uploads the VIN register' },
   { value: 'otherlines', label: 'Work on other lines', color: '#b45309', desc: "May pick another line's job orders" },
+  { value: 'otherprojects', label: 'Other Projects', color: '#0f766e', desc: 'Also works on chargers, cabinets and other projects. With Supervisor or Manager: approves those cards' },
+  { value: 'projectsonly', label: 'Other Projects only', color: '#334155', desc: 'Works on other projects only: no bus work and no Bus Tracker unless this is unticked' },
 ];
 
 // The access levels: ticking one replaces another. Highest first.

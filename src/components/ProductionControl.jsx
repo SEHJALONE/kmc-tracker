@@ -14,7 +14,7 @@ import PendingReviews from './PendingReviews';
 
 export default function ProductionControl({
   onBack, theme, onToggleTheme, role, isProdMgmt = false, canReview = true, shopRole, assignedStations, assignedLines,
-  currentUserName = null, catalog = null, initialTab = 'live',
+  currentUserName = null, catalog = null, initialTab = 'live', work = { buses: true, projects: true },
 }) {
   const tabs = [
     { id: 'live', label: 'Running clocks', short: 'Clocks', icon: 'live' },
@@ -27,12 +27,12 @@ export default function ProductionControl({
     <PageShell title="Production Control" subtitle="Running clocks, cards and reviews, station reports" onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} wide>
       <TabBar tabs={tabs} value={tab} onChange={setTab} label="Production control sections" />
       <TabStage tabKey={tab} index={tabs.findIndex(t => t.id === tab)}>
-        {tab === 'live' && <ShopFloor embedded section="live" role={shopRole} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalog} onBack={onBack} />}
+        {tab === 'live' && <ShopFloor embedded section="live" work={work} role={shopRole} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalog} onBack={onBack} />}
         {tab === 'cards' && (
-          <PendingReviews embedded theme={theme} role={role} isProdMgmt={isProdMgmt} onBack={onBack}
+          <PendingReviews embedded work={work} theme={theme} role={role} isProdMgmt={isProdMgmt} onBack={onBack}
             assignedStations={assignedStations} assignedLines={assignedLines} currentUserName={currentUserName} catalog={catalog} />
         )}
-        {tab === 'reports' && <ShopFloor embedded section="reports" role={shopRole} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalog} onBack={onBack} />}
+        {tab === 'reports' && <ShopFloor embedded section="reports" work={work} role={shopRole} assignedStations={assignedStations} assignedLines={assignedLines} catalog={catalog} onBack={onBack} />}
       </TabStage>
     </PageShell>
   );
