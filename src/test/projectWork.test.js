@@ -46,10 +46,12 @@ describe('project unit cards', () => {
     const st = { code: 'E01-01', line: 'Cabinet Line' };
     const base = { proc, unitId: 'CAB1', station: st, operators: ['Amani Kigozi'], clockIn: '2026-12-14T08:00:00.000Z', clockOut: '2026-12-14T08:30:00.000Z',
       times: { actual: 30 }, acts: [{ name: 'Frame', status: 'complete' }], hasDowntime: false, causes: [], corrective: '' };
-    expect(unitCardProblem(0, base)).toBe('');
-    expect(unitCardProblem(0, { ...base, operators: [] })).toMatch(/who did the work/);
-    expect(unitCardProblem(1, { ...base, acts: [{ name: 'Frame', status: '' }] })).toMatch(/status/);
-    expect(unitCardProblem(2, { ...base, hasDowntime: true })).toMatch(/caused/);
+    expect(unitCardProblem('identity', base)).toBe('');
+    expect(unitCardProblem('identity', { ...base, operators: [] })).toMatch(/who did the work/);
+    expect(unitCardProblem('activities', { ...base, acts: [{ name: 'Frame', status: '' }] })).toMatch(/status/);
+    expect(unitCardProblem('activities', { ...base, clockOut: '' })).toMatch(/clock in/);
+    expect(unitCardProblem('downtime', { ...base, hasDowntime: true })).toMatch(/root cause/);
+    expect(unitCardProblem('signoff', { ...base, approver: true, reviewer: 'Juma Okello', appStatus: '' })).toMatch(/approval status/);
     expect(unitCardTimes('', '').actual).toBe(0);
   });
 });

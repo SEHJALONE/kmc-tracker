@@ -213,7 +213,7 @@ const RB = "rgba(220,38,38,0.3)";
 const GR = "#10b981";
 const AM = "#f59e0b";
 
-function makeTheme(isDark) {
+export function makeTheme(isDark) {
   return isDark ? {
     bg:       "rgba(7,9,15,0.82)",
     card:     "rgba(13,21,38,0.88)",

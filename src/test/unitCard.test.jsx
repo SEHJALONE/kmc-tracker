@@ -12,33 +12,47 @@ const catalog = { projectProcesses: { 'TST-9': {
   lines: [{ line: 'Cabinet Line', stations: [{ code: 'E01-01', name: 'Frame', minutes: 30, activities: ['Weld frame', 'Grind welds'] }] }],
 } } };
 
+const { unitCardSteps } = await import('../components/jobs/UnitCard');
+
+describe('project unit card steps', () => {
+  it('follows the bus card: Downtime only when over time, Sign-off only for approvers', () => {
+    expect(unitCardSteps({ over: false, approver: false })).toEqual(['identity', 'activities', 'done']);
+    expect(unitCardSteps({ over: true, approver: false })).toEqual(['identity', 'activities', 'downtime', 'done']);
+    expect(unitCardSteps({ over: false, approver: true })).toEqual(['identity', 'activities', 'signoff', 'done']);
+    expect(unitCardSteps({ over: true, approver: true })).toEqual(['identity', 'activities', 'downtime', 'signoff', 'done']);
+  });
+});
+
 describe('project unit card', () => {
   beforeEach(() => { filed.length = 0; });
 
-  it('goes through info, activities, downtime and approval, then files a card for approval', async () => {
-    const onFiled = vi.fn();
-    render(<UnitCard catalog={catalog} currentUserName="Amani Kigozi" onFiled={onFiled} onExit={() => {}} />);
-    expect(screen.getByText('Fill in past work')).toBeInTheDocument();
+  function identity() {
+    expect(screen.getByText('IDENTITY', { exact: false })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Serial'), { target: { value: 'cab1' } });
     expect(screen.getByLabelText('Station').value).toBe('Cabinet Line|E01-01');
-    fireEvent.change(screen.getByLabelText('Clock in'), { target: { value: '2026-12-14T08:00' } });
-    fireEvent.change(screen.getByLabelText('Clock out'), { target: { value: '2026-12-14T09:00' } });
-    fireEvent.click(screen.getByText('Next: Activities'));
+    fireEvent.click(screen.getByText('Continue →'));
+  }
 
-    fireEvent.click(screen.getByText('Next: Downtime'));
+  it('over time: asks for downtime, then files the card for review', async () => {
+    const onFiled = vi.fn();
+    render(<UnitCard catalog={catalog} currentUserName="Amani Kigozi" onFiled={onFiled} onExit={() => {}} />);
+    identity();
+    fireEvent.change(screen.getByLabelText('Clock in time'), { target: { value: '2026-12-14T08:00' } });
+    fireEvent.change(screen.getByLabelText('Clock out time'), { target: { value: '2026-12-14T09:00' } });
+    fireEvent.click(screen.getByText('Continue →'));
     expect(screen.getByRole('status').textContent).toMatch(/status for: Weld frame, Grind welds/);
-    fireEvent.click(screen.getByText('Mark the rest complete'));
-    fireEvent.click(screen.getByText('Next: Downtime'));
+    fireEvent.click(screen.getByText('ALL COMPLETE'));
+    fireEvent.click(screen.getByText('Continue →'));
 
-    // 60 min against 30 standard: downtime is asked for.
-    fireEvent.click(screen.getByText('Next: Approval'));
-    expect(screen.getByRole('status').textContent).toMatch(/caused the downtime/);
+    // 60 min against 30 designed: the downtime page.
+    expect(screen.getByText('Station time exceeded')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Submit for Review →'));
+    expect(screen.getByRole('status').textContent).toMatch(/root cause/);
     fireEvent.click(screen.getByLabelText('Material'));
     fireEvent.change(screen.getByLabelText('Material: minutes lost'), { target: { value: '25' } });
     fireEvent.change(screen.getByLabelText('Corrective action'), { target: { value: 'Fetched parts from stores' } });
-    fireEvent.click(screen.getByText('Next: Approval'));
+    fireEvent.click(screen.getByText('Submit for Review →'));
 
-    fireEvent.click(screen.getByText('Submit for approval'));
     await waitFor(() => expect(filed).toHaveLength(1));
     const c = filed[0];
     expect(c.project).toBe('PU:TST-9 · Test Cabinets');
@@ -55,7 +69,27 @@ describe('project unit card', () => {
     expect(c.downtime.causeTimes).toEqual({ Material: 25 });
     expect(c.operators).toEqual(['Amani Kigozi']);
     expect(onFiled).toHaveBeenCalled();
-    expect(await screen.findByText(/Awaiting supervisor approval/)).toBeInTheDocument();
+    expect(await screen.findByText('Submitted - Pending Review')).toBeInTheDocument();
+  });
+
+  it('within time: no downtime page; an approver signs it off', async () => {
+    render(<UnitCard catalog={catalog} currentUserName="Juma Okello" canApprove onExit={() => {}} />);
+    identity();
+    fireEvent.change(screen.getByLabelText('Clock in time'), { target: { value: '2026-12-14T08:00' } });
+    fireEvent.change(screen.getByLabelText('Clock out time'), { target: { value: '2026-12-14T08:25' } });
+    fireEvent.click(screen.getByText('ALL COMPLETE'));
+    expect(screen.queryByText('Downtime')).toBeNull();
+    fireEvent.click(screen.getByText('Continue →'));
+    expect(screen.getByText('Reviewer sign-off')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Submit travel card'));
+    expect(screen.getByRole('status').textContent).toMatch(/approval status/);
+    fireEvent.change(screen.getByLabelText('Approval status'), { target: { value: 'approved' } });
+    fireEvent.click(screen.getByText('Submit travel card'));
+    await waitFor(() => expect(filed).toHaveLength(1));
+    expect(filed[0].hasDowntime).toBe(false);
+    expect(filed[0].downtime).toBe(null);
+    expect(filed[0].approvalStatus).toBe('approved');
+    expect(filed[0].reviewer).toBe('Juma Okello');
   });
 
   it('edits a filed card and resubmits it', async () => {
@@ -64,12 +98,9 @@ describe('project unit card', () => {
       stationCode: 'E01-01', designedTime: 30, clockIn: '2026-12-14T08:00:00', clockOut: '2026-12-14T08:20:00', operators: ['Amani Kigozi'],
       activityStatuses: { 'Weld frame': 'complete', 'Grind welds': 'incomplete' }, activityTimes: {}, addedActivities: [], approvalStatus: 'rejected' };
     render(<UnitCard catalog={catalog} currentUserName="Amani Kigozi" editCard={editCard} onSaveEdit={onSaveEdit} onExit={() => {}} />);
-    expect(screen.getByText('Edit project card')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Next: Activities'));
+    fireEvent.click(screen.getByText('Continue →'));
     fireEvent.change(screen.getByLabelText('Status: Grind welds'), { target: { value: 'complete' } });
-    fireEvent.click(screen.getByText('Next: Downtime'));
-    fireEvent.click(screen.getByText('Next: Approval'));
-    fireEvent.click(screen.getByText('Save and resubmit'));
+    fireEvent.click(screen.getByText('Resubmit for Review →'));
     await waitFor(() => expect(onSaveEdit).toHaveBeenCalled());
     const patch = onSaveEdit.mock.calls[0][0];
     expect(patch.recordId).toBe('r1');
