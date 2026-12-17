@@ -19,6 +19,7 @@ import OtherJobSetup from './OtherJobSetup';
 import JobTracker from './JobTracker';
 import LegacyJobRuns from './LegacyJobRuns';
 import JobComments, { JobOrderAdmin } from './JobComments';
+import JobFiles from './JobFiles';
 import { CutListsTab, DeletedJobs } from './JobOrdersPage';
 import TabBar, { TabStage } from '../ui/TabBar';
 
@@ -120,6 +121,7 @@ function JobsTab({ jobData }) {
               {j.dueDate ? ` · due ${j.dueDate}` : ''} · set up by {j.createdByName || j.createdBy} · {new Date(j.createdAt).toLocaleString()}
             </div>
             {j.notes && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{j.notes}</div>}
+            <JobFiles job={j} jobData={jobData} />
             <JobComments job={j} markSeen={false} />
             <JobOrderAdmin job={j} jobData={jobData} />
           </div>

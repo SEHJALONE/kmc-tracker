@@ -192,4 +192,22 @@ describe('Other projects, deleting and commenting on job orders', () => {
     expect(job.title).toBe('Coat, two passes');
     expect(job.comments.at(-1).text).toBe('Job order corrected during review.');
   });
+
+  it('lets the line supervisor attach drawings to a job order, everyone open them, the supervisor remove them', async () => {
+    await call('saveOtherProjects', sup, { projects: [{ id: 'NP-1', name: 'Charger nameplates', lines: ['Machine Shop'] }] });
+    const { id } = await call('saveJobOrder', sup, { kind: 'other', line: 'Machine Shop', projectId: 'NP-1', items: [{ name: 'Nameplate', qty: 1, spec: 'Plate 100 x 50 mm' }] });
+    const data = Buffer.from('fake gzip bytes').toString('base64');
+    expect((await call('jobOrderUpload', op, { id, name: 'plate.pdf', size: 15, data })).message).toBe('not-machine-shop-supervisor');
+    expect((await call('jobOrderUpload', sup, { id, name: 'plate.exe', size: 15, data })).message).toBe('bad-file-type');
+    expect((await call('jobOrderUpload', sup, { id, name: 'plate.dxf', size: 15, data })).status).toBe('ok');
+    const job = (await call('listJobData', op, {})).jobOrders.find(j => j.id === id);
+    expect(job.files).toHaveLength(1);
+    expect(job.files[0]).toMatchObject({ name: 'plate.dxf', size: 15 });
+    expect(job.files[0].driveId).toBeUndefined();
+    const opened = await call('jobOrderFile', op, { id, file: job.files[0].id });
+    expect(opened).toMatchObject({ status: 'ok', name: 'plate.dxf', data });
+    expect((await call('jobOrderRemoveFile', op, { id, file: job.files[0].id })).message).toBe('not-machine-shop-supervisor');
+    expect((await call('jobOrderRemoveFile', sup, { id, file: job.files[0].id })).status).toBe('ok');
+    expect((await call('listJobData', op, {})).jobOrders.find(j => j.id === id).files).toEqual([]);
+  });
 });

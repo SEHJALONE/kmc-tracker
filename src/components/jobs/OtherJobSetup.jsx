@@ -3,6 +3,7 @@ import { JO_LINES, MACHINE_SHOP_LINE, cutListKey, groupByKra, makeItem, makeActi
 import { JOB_ERRORS } from '../../hooks/useJobData';
 import ActivityEditor from './ActivityEditor';
 import PartDetails, { fillPartCodes } from './PartDetails';
+import JobFiles, { PendingDrawings } from './JobFiles';
 
 // Set up (or edit) a job order for an other (non-bus) project:
 //   project ID from the register, the line, a title, due date and notes, then
@@ -27,6 +28,8 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
   const [items, setItems] = useState(() => (job ? job.items.map(makeItem) : []));
   const [activities, setActivities] = useState(() => (job?.activities?.length ? job.activities.map(makeActivity) : [makeActivity()]));
   const [busy, setBusy] = useState(false);
+  // Drawings picked for a new job order, attached once it is saved.
+  const [drawings, setDrawings] = useState([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const file = useRef(null);
@@ -81,6 +84,10 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
         vins: vinId.trim() ? [vinId.trim().toUpperCase()] : [],
         items: fillPartCodes(parts, projectId), activities: machine ? [] : acts, status: job?.status || 'open', specMachines: job?.specMachines, legacy, reviewEdit: !!job?.reviewEdit,
       });
+      for (const f of drawings) {
+        try { await jobData.attachJobFile(r.id, f); }
+        catch (e) { alert(`${r.id} was saved, but ${f.name} was not attached: ${JOB_ERRORS[e.message] || e.message} Attach it from the job order.`); }
+      }
       onSaved?.(r.id);
     } catch (e) { setError(JOB_ERRORS[e.message] || e.message); }
     setBusy(false);
@@ -132,6 +139,11 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
             <label style={label} htmlFor="ojo-vin">VIN / ID (optional)</label>
             <input id="ojo-vin" style={inp} value={vinId} maxLength={40} onChange={e => setVinId(e.target.value)} placeholder="Vehicle VIN or machine serial number" />
           </div>
+        </div>
+        <div>
+          <label style={label}>Drawings (optional)</label>
+          {job && <JobFiles job={job} jobData={jobData} />}
+          {!job && <PendingDrawings files={drawings} onChange={setDrawings} />}
         </div>
         {project?.description && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{project.name}{project.client ? ` for ${project.client}` : ''}: {project.description}</div>}
       </div>

@@ -131,6 +131,10 @@ function doPost(e) {
     if (e && e.parameter && e.parameter.action === "commentJobOrder")    return commentJobOrder_(e.parameter);
     // Supervisors: approve a finished job order, or send it back.
     if (e && e.parameter && e.parameter.action === "reviewJobOrder")     return reviewJobOrder_(e.parameter);
+    // Drawings on a job order: supervisors attach and remove, anyone signed in opens.
+    if (e && e.parameter && e.parameter.action === "jobOrderUpload")     return jobOrderUpload_(e.parameter);
+    if (e && e.parameter && e.parameter.action === "jobOrderFile")       return jobOrderFile_(e.parameter);
+    if (e && e.parameter && e.parameter.action === "jobOrderRemoveFile") return jobOrderRemoveFile_(e.parameter);
     // Other (non-bus) projects: the register of project IDs.
     if (e && e.parameter && e.parameter.action === "saveOtherProjects")  return saveOtherProjects_(e.parameter);
 
@@ -2792,7 +2796,10 @@ const JOB_ORDER_HEADERS = ["id", "project", "bus_model", "vins", "status", "item
   "deleted_by", "deleted_at", "delete_reason",
   // Review once the work is done: a supervisor of the line approves it or
   // sends it back (review_status "approved" | "returned"; blank = not yet).
-  "review_status", "reviewed_by", "reviewed_by_name", "reviewed_at", "review_note"];
+  "review_status", "reviewed_by", "reviewed_by_name", "reviewed_at", "review_note",
+  // Drawings attached to the job order: [{ id, driveId, name, size, by, at }],
+  // the files themselves gzipped in a private Drive folder.
+  "files"];
 const JO_LINES = ["Machine Shop", "Paint Shop", "Parts Making"];
 const CUT_LISTS_TAB = "cut_lists";
 const CUT_LIST_HEADERS = ["bus_model", "items", "updated_by", "updated_at"];
@@ -2909,6 +2916,8 @@ function jobOrderRow_(h, r) {
     deletedBy: String(at("deleted_by") || ""), deletedAt: iso(at("deleted_at")), deleteReason: String(at("delete_reason") || ""),
     reviewStatus: String(at("review_status") || ""), reviewedBy: String(at("reviewed_by") || ""),
     reviewedByName: String(at("reviewed_by_name") || ""), reviewedAt: iso(at("reviewed_at")), reviewNote: String(at("review_note") || ""),
+    // The Drive file stays on the server: the site asks for a file by its id.
+    files: joJson_(at("files"), []).map(function (f) { return { id: f.id, name: f.name, size: f.size, by: f.by, at: f.at }; }),
   };
 }
 
@@ -3172,6 +3181,82 @@ function reviewJobOrder_(params) {
     set("comments", JSON.stringify(comments));
     set("updated_at", now);
     return response({ status: "ok", id: f.job.id, reviewStatus: decision });
+  } finally { lock.releaseLock(); }
+}
+
+// ── Drawings on job orders ───────────────────────────────────────────────────
+// A supervisor of the job order's line attaches drawings (PDF, DXF, DWG,
+// pictures) when setting it up or later; everyone signed in can open them,
+// so operators have the drawing at the machine. Files arrive gzipped in base64.
+var JO_FILE_TYPES = /\.(pdf|dxf|dwg|png|jpe?g|webp|svg|step|stp)$/i;
+var JO_FILE_MAX_CHARS = 20 * 1024 * 1024;
+var JO_FILE_MAX = 15;
+function joFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty("jo_files_folder");
+  if (id) return DriveApp.getFolderById(id);
+  var folder = DriveApp.createFolder("KMC Job Order Drawings (private)");
+  props.setProperty("jo_files_folder", folder.getId());
+  return folder;
+}
+function joFilesRaw_(t, f) { return joJson_(t.data[f.row - 1][t.h.indexOf("files")], []); }
+
+function jobOrderUpload_(params) {
+  const user = verifySession_(params.session);
+  if (!user) return response({ status: "error", message: "unauthorized" });
+  let d;
+  try { d = JSON.parse(params.payload || "{}"); } catch (err) { return response({ status: "error", message: "bad-json" }); }
+  const name = joClip_(String(d.name || "").replace(/[\\\/]/g, " "), 160);
+  if (!JO_FILE_TYPES.test(name)) return response({ status: "error", message: "bad-file-type" });
+  if (!d.data || String(d.data).length > JO_FILE_MAX_CHARS) return response({ status: "error", message: "file-too-large" });
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const t = jobOrdersSheet_();
+    const f = findJobOrder_(t, d.id);
+    if (!f) return response({ status: "error", message: "job-order-not-found" });
+    if (f.job.status === "deleted") return response({ status: "error", message: "job-order-deleted" });
+    if (!canManageLine_(user, f.job.line)) return response({ status: "error", message: lineError_(f.job.line) });
+    const files = joFilesRaw_(t, f);
+    if (files.length >= JO_FILE_MAX) return response({ status: "error", message: "too-many-files" });
+    const stored = joFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(String(d.data)), "application/gzip", f.job.id + "-" + name + ".gz"));
+    const me = userRecord_(user.username) || {};
+    files.push({ id: Utilities.getUuid(), driveId: stored.getId(), name: name, size: Number(d.size) || 0,
+      by: joClip_(me.fullName || user.username, 120), at: new Date().toISOString() });
+    t.sh.getRange(f.row, t.h.indexOf("files") + 1).setValue(JSON.stringify(files));
+    return response({ status: "ok", id: f.job.id, files: files.length });
+  } finally { lock.releaseLock(); }
+}
+
+function jobOrderFile_(params) {
+  const user = verifySession_(params.session);
+  if (!user) return response({ status: "error", message: "unauthorized" });
+  let d;
+  try { d = JSON.parse(params.payload || "{}"); } catch (err) { return response({ status: "error", message: "bad-json" }); }
+  const t = jobOrdersSheet_();
+  const f = findJobOrder_(t, d.id);
+  if (!f) return response({ status: "error", message: "job-order-not-found" });
+  const kept = joFilesRaw_(t, f).filter(function (x) { return x.id === String(d.file); })[0];
+  if (!kept) return response({ status: "error", message: "file-not-found" });
+  return response({ status: "ok", name: kept.name, data: Utilities.base64Encode(DriveApp.getFileById(kept.driveId).getBlob().getBytes()) });
+}
+
+function jobOrderRemoveFile_(params) {
+  const user = verifySession_(params.session);
+  if (!user) return response({ status: "error", message: "unauthorized" });
+  let d;
+  try { d = JSON.parse(params.payload || "{}"); } catch (err) { return response({ status: "error", message: "bad-json" }); }
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const t = jobOrdersSheet_();
+    const f = findJobOrder_(t, d.id);
+    if (!f) return response({ status: "error", message: "job-order-not-found" });
+    if (!canManageLine_(user, f.job.line)) return response({ status: "error", message: lineError_(f.job.line) });
+    const files = joFilesRaw_(t, f);
+    const gone = files.filter(function (x) { return x.id === String(d.file); })[0];
+    if (!gone) return response({ status: "error", message: "file-not-found" });
+    try { DriveApp.getFileById(gone.driveId).setTrashed(true); } catch (err) { /* already gone */ }
+    t.sh.getRange(f.row, t.h.indexOf("files") + 1).setValue(JSON.stringify(files.filter(function (x) { return x !== gone; })));
+    return response({ status: "ok", id: f.job.id });
   } finally { lock.releaseLock(); }
 }
 

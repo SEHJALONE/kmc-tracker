@@ -9,6 +9,7 @@ import JobOrderSetup from './JobOrderSetup';
 import JobTracker from './JobTracker';
 import JobReport from './JobReport';
 import JobComments, { JobOrderAdmin } from './JobComments';
+import JobFiles from './JobFiles';
 import TabBar, { TabStage } from '../ui/TabBar';
 
 // Machine Shop job orders, for its supervisors (and admins):
@@ -89,6 +90,7 @@ function JobsTab({ catalog, jobData }) {
               {cut.length} parts to cut in {groupBySpec(cut).length} specifications · {j.vins.length} VIN{j.vins.length === 1 ? '' : 's'}: <span style={{ fontFamily: 'inherit' }}>{j.vins.join(' · ')}</span>
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>Set up by {j.createdByName || j.createdBy} · {new Date(j.createdAt).toLocaleString()}{j.legacy ? ' · legacy' : ''}</div>
+            <JobFiles job={j} jobData={jobData} />
             <JobComments job={j} markSeen={false} />
             <JobOrderAdmin job={j} jobData={jobData} />
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { jobLine, reviewState, REVIEW_STATES } from '../../data/jobOrders';
 import { JOB_ERRORS, useJobData } from '../../hooks/useJobData';
+import JobFiles from './JobFiles';
 
 // Supervisors' comments on a job order, shown to the people doing the work in
 // an amber panel that cannot be missed (newest first, with "New" on the ones
@@ -60,6 +61,7 @@ export function JobCommentsLive({ jobOrderId }) {
           This job order was deleted by {job.deletedBy}: {job.deleteReason}. Check with your supervisor before carrying on.
         </div>
       )}
+      <JobFiles job={job} jobData={jobData} compact />
       <JobComments job={job} />
     </>
   );

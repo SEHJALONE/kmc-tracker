@@ -5,6 +5,7 @@ import { cleanVin } from '../../utils/vinUpload';
 import { vinProblem } from '../../utils/vinCheck';
 import { JOB_ERRORS } from '../../hooks/useJobData';
 import CutListEditor from './CutListEditor';
+import JobFiles, { PendingDrawings } from './JobFiles';
 
 // A supervisor sets up (or edits) a Machine Shop job order: project, bus model,
 // the VINs it covers (several buses of one model share one cut list), and the
@@ -19,6 +20,8 @@ export default function JobOrderSetup({ catalog, jobData, job = null, project: f
   const [project, setProject] = useState(job?.project || fixedProject);
   const [busModel, setBusModel] = useState(job?.busModel || fixedModel);
   const [vins, setVins] = useState(job?.vins || []);
+  // Drawings picked for a new job order, attached once it is saved.
+  const [drawings, setDrawings] = useState([]);
   const [typed, setTyped] = useState('');
   const [items, setItems] = useState(() => (job ? job.items.map(makeItem) : (jobData.cutLists[job?.busModel || fixedModel]?.items || []).map(it => makeItem({ ...it, id: undefined, cut: true }))));
   const [loadedFor, setLoadedFor] = useState(job ? job.busModel : fixedModel);
@@ -77,6 +80,10 @@ Cancel adds them to the end instead.`);
     setBusy(true);
     try {
       const r = await jobData.saveJobOrder({ id: job?.id, project, busModel, vins, items, notes, status, specMachines: job?.specMachines, legacy, reviewEdit: !!job?.reviewEdit });
+      for (const f of drawings) {
+        try { await jobData.attachJobFile(r.id, f); }
+        catch (e) { alert(`${r.id} was saved, but ${f.name} was not attached: ${JOB_ERRORS[e.message] || e.message} Attach it from the job order.`); }
+      }
       onSaved?.(r.id);
     } catch (e) { setError(JOB_ERRORS[e.message] || e.message); }
     setBusy(false);
@@ -140,6 +147,11 @@ Cancel adds them to the end instead.`);
         <div>
           <label style={label} htmlFor="jo-notes">Notes (optional)</label>
           <input id="jo-notes" style={inp} value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. priority, batch, drawing revision" />
+        </div>
+        <div>
+          <label style={label}>Drawings (optional)</label>
+          {job && <JobFiles job={job} jobData={jobData} />}
+          {!job && <PendingDrawings files={drawings} onChange={setDrawings} />}
         </div>
       </div>
 

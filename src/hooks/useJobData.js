@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { properName } from '../utils/names';
 import { sendViaAppsScript } from '../data/mailer';
+import { gzipBase64, saveGzipBase64 } from '../utils/fileTransfer';
 import { DEFAULT_CUT_LISTS, DEFAULT_MATERIALS, makeItem, makeActivity } from '../data/jobOrders';
 
 // Machine Shop job orders, cut lists and materials from the Apps Script
@@ -107,6 +108,10 @@ export function useJobData() {
     assignMachines: (id, specMachines) => call('assignJobMachines', { id, specMachines }),
     deleteJobOrder: (id, reason) => call('deleteJobOrder', { id, reason }),
     commentJobOrder: (id, text) => call('commentJobOrder', { id, text }),
+    // Drawings on a job order (supervisors of its line attach and remove).
+    attachJobFile: async (id, file) => call('jobOrderUpload', { id, name: file.name, size: file.size, data: await gzipBase64(file) }),
+    removeJobFile: (id, fileId) => call('jobOrderRemoveFile', { id, file: fileId }),
+    openJobFile: async (id, f) => { const r = await sendViaAppsScript('jobOrderFile', { id, file: f.id }); await saveGzipBase64(r.data, f.name); },
     // decision: 'approve' | 'return' (a note is required to send it back).
     reviewJobOrder: (id, decision, note = '') => call('reviewJobOrder', { id, decision, note }),
     saveOtherProjects: projects => call('saveOtherProjects', { projects }),
@@ -131,6 +136,10 @@ export const JOB_ERRORS = {
   'bad-line': 'Choose the line: Machine Shop, Paint Shop or Parts Making.',
   'bad-period': 'Choose a period whose start is before its end.',
   'job-order-not-found': 'That job order no longer exists. Refresh and try again.',
+  'bad-file-type': 'Attach a drawing as PDF, DXF, DWG, STEP or a picture (PNG, JPG, WEBP, SVG).',
+  'file-too-large': 'That file is too large. Keep it under 15 MB.',
+  'too-many-files': 'This job order already has 15 files. Remove one first.',
+  'file-not-found': 'That file is no longer on the job order. Refresh and try again.',
   'missing-return-reason': 'Say what needs changing before sending it back.',
   'bad-decision': 'Choose Approve or Send back.',
 };
