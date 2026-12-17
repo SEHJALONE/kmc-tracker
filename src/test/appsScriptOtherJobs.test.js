@@ -160,4 +160,36 @@ describe('Other projects, deleting and commenting on job orders', () => {
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ status: 'closed', source: 'legacy', note: 'Operators: A. Okello', closedAt: '2026-03-02T09:30:00.000Z' });
   });
+
+  it('lets a supervisor of the line approve a finished job order, send it back, and correct it after the work', async () => {
+    await call('saveOtherProjects', paint, { projects: [{ id: 'REV-1', name: 'Review me', lines: ['Paint Shop'] }] });
+    const { id } = await call('saveJobOrder', paint, { kind: 'other', line: 'Paint Shop', projectId: 'REV-1', title: 'Coat', activities: [{ name: 'Primer coat' }] });
+    const saved = await call('saveTravelTask', paint, { id: 'task-rev-1', status: 'closed', startedAt: '2026-12-10T08:00:00.000Z', closedAt: '2026-12-10T09:00:00.000Z', jobOrderId: id,
+      project: 'Review me', busModel: '', line: 'Paint Shop', stationCode: 'P01-01', station: 'P01-01: Pre-treatment', vin: 'REV-1',
+      activities: [{ name: 'Primer coat', doneAt: '2026-12-10T09:00:00.000Z', added: true }] });
+    expect(saved.status).toBe('ok');
+    expect((await call('reviewJobOrder', op, { id, decision: 'approve' })).message).toBe('not-line-supervisor');
+    expect((await call('reviewJobOrder', sup, { id, decision: 'approve' })).message).toBe('not-line-supervisor');
+    expect((await call('reviewJobOrder', paint, { id, decision: 'return' })).message).toBe('missing-return-reason');
+    expect((await call('saveJobOrder', paint, { id, kind: 'other', line: 'Paint Shop', projectId: 'REV-1', activities: [{ name: 'Primer coat' }] })).message).toBe('job-order-started');
+
+    // The supervisor who did the work approves it; it closes.
+    let r = await call('reviewJobOrder', paint, { id, decision: 'approve', note: 'Checked' });
+    expect(r.reviewStatus).toBe('approved');
+    let job = (await call('listJobData', paint, {})).jobOrders.find(j => j.id === id);
+    expect(job).toMatchObject({ status: 'closed', reviewStatus: 'approved', reviewedBy: 'sup.paint', reviewedByName: 'Paint Boss', reviewNote: 'Checked' });
+
+    // Sent back after approval: open again, the reason shown as a comment.
+    r = await call('reviewJobOrder', paint, { id, decision: 'return', note: 'Second coat too thin' });
+    job = (await call('listJobData', paint, {})).jobOrders.find(j => j.id === id);
+    expect(job).toMatchObject({ status: 'open', reviewStatus: 'returned' });
+    expect(job.comments.at(-1).text).toBe('Sent back for changes: Second coat too thin');
+
+    // The reviewer corrects it although work has run on it; noted on it.
+    r = await call('saveJobOrder', paint, { id, kind: 'other', line: 'Paint Shop', projectId: 'REV-1', title: 'Coat, two passes', activities: [{ name: 'Primer coat' }], reviewEdit: true });
+    expect(r.status).toBe('ok');
+    job = (await call('listJobData', paint, {})).jobOrders.find(j => j.id === id);
+    expect(job.title).toBe('Coat, two passes');
+    expect(job.comments.at(-1).text).toBe('Job order corrected during review.');
+  });
 });

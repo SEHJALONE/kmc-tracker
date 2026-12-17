@@ -7,7 +7,7 @@ import { useJobData } from '../../hooks/useJobData';
 import { firstLoad } from '../../data/jobOrders';
 import { expectedEndFor } from '../TaskRunner';
 import MachineShopJobs from './MachineShopJobs';
-import JobComments, { unseenComments } from './JobComments';
+import JobComments, { unseenComments, ReviewLine } from './JobComments';
 import GlossButton from '../ui/GlossButton';
 
 // "My job orders" (Travel Card home): the open job orders on the lines this
@@ -195,6 +195,7 @@ export default function MyJobOrders({ catalog, lockedCodes = [], openTasks = [],
               </div>
             )}
             {j.notes && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{j.notes}</div>}
+            <ReviewLine job={j} runs={jobData.runs} />
             <JobComments job={j} limit={2} markSeen={false} />
           </div>
         );

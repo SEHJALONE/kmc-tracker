@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
+import NameInput from './ui/NameInput';
 import {
   useNCRData,
   NCR_TYPES, NCR_SEVERITIES, NCR_DISPOSITIONS, NCR_STATUSES, RCA_METHODS, NCR_DOMAINS,
@@ -310,7 +311,7 @@ export default function NCRModal({ mode = 'new', prefill = {}, ncr = null, role 
             <SectionHd>Identification</SectionHd>
 
             <Field label="Raised by *">
-              <Inp value={raisedBy} onChange={e => setRaisedBy(e.target.value)} placeholder="Your name" disabled={isView} />
+              <NameInput style={inputSx} value={raisedBy} onChange={setRaisedBy} placeholder="Your name" disabled={isView} />
             </Field>
 
             {/* VIN + Station only for vehicle-related types */}
@@ -364,7 +365,7 @@ export default function NCRModal({ mode = 'new', prefill = {}, ncr = null, role 
             <SectionHd>Assignment & due date</SectionHd>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <Field label="Assigned to">
-                <Inp value={assignedTo} onChange={e => setAssignedTo(e.target.value)} placeholder="Name / team" disabled={isView && !isAdmin} />
+                <NameInput style={inputSx} value={assignedTo} onChange={setAssignedTo} placeholder="Name / team" disabled={isView && !isAdmin} />
               </Field>
               <Field label="Due date">
                 <Inp type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} disabled={isView && !isAdmin} />

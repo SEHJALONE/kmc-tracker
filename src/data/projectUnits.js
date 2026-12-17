@@ -61,6 +61,12 @@ export function projectRuns(proc, runs = []) {
 
 const matches = (r, st) => up(r.stationCode) === up(st.code) && (!r.line || !st.line || up(r.line) === up(st.line) || !r.line.trim());
 
+// Runs at a station that is on the process (a removed station drops out).
+export function onProcess(proc, runs = []) {
+  const flat = flatStations(proc);
+  return (runs || []).filter(r => flat.some(st => matches(r, st)));
+}
+
 // One unit on the process.
 //   stations  each with state running | done | waiting, its runs, actual minutes
 //             (closed runs, working time) and how many times it was closed
@@ -124,7 +130,8 @@ export const UNIT_STATES = {
 // Units that have runs but are not on the list are added at the end
 // (`unlisted`), so no work goes missing.
 export function projectUnitsSummary(proc, allRuns = [], now = Date.now()) {
-  const runs = projectRuns(proc, allRuns);
+  // Work at a station since removed from the process no longer shows.
+  const runs = onProcess(proc, projectRuns(proc, allRuns));
   const listed = new Set((proc?.units || []).map(u => up(u.id)));
   const extra = [...new Set(runs.map(r => up(r.vin)).filter(v => v && !listed.has(v)))].map(id => ({ id, unlisted: true }));
   const units = [...(proc?.units || []), ...extra].map(u => ({ ...unitTrack(proc, u, runs, now), unlisted: !!u.unlisted }));

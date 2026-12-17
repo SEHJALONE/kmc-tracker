@@ -5,6 +5,8 @@ import { fetchSubmissions } from '../hooks/useSubmissionsData';
 import { canonicalName, loadStaff, nameKey, staffCall, suggestName } from '../data/staff';
 
 const DEPARTMENTS = ['PRODUCTION', 'PRODUCT DEVELOPMENT'];
+// Names typed on cards that matched nobody join the list with this department (Staff.gs).
+export const ADDED_DEPT = 'Added from a card';
 // Quality Inspection and Testing sits inside the QHSE department: kept by job
 // title (inspectors, testing engineers and technicians, vehicle test drivers).
 const QIT_TITLE = /QUALITY INSPECTION AND TESTING|TEST DRIVER/i;
@@ -168,7 +170,7 @@ export default function StaffDirectory({ onBack, theme, onToggleTheme, embedded 
           {upload && (
             <div className="staff-upload">
               <b>{upload.length} people in the file</b> ({[...DEPARTMENTS, 'QIT'].map(d => `${upload.filter(r => groupOf(r) === d).length} ${d === 'QIT' ? 'QIT' : d.toLowerCase()}`).join(', ')}).
-              People not in the file are removed from the list; spellings and account links of those kept stay.
+              People not in the file are removed from the list, except names added from cards; spellings and account links of those kept stay.
               <div className="staff-row-actions">
                 <button type="button" className="kmc-btn sm primary" disabled={!!busy}
                   onClick={async () => { if (await save({ mode: 'replace', staff: upload }, `The staff list now has ${upload.length} people.`)) setUpload(null); }}>
@@ -221,11 +223,16 @@ export default function StaffDirectory({ onBack, theme, onToggleTheme, embedded 
 
         {unknown.length > 0 && (
           <section className="kmc-panel staff-section" aria-label="Names on cards not on the list">
-            <h2>Names on cards not on the list <span className="kmc-label">{unknown.length}</span></h2>
-            <p className="staff-help">Add a name as another spelling of someone on the list, so their cards count for them. Names of people not on the list stay as typed.</p>
+            <h2>Names on cards that match nobody on the list <span className="kmc-label">{unknown.length}</span></h2>
+            <p className="staff-help">
+              Names typed on cards that match nobody on the staff list. If the name is a misspelling of someone on the list, pick that
+              person and press Add spelling: their cards then count for them. If it is a different person, press Add as new person.
+              New full names typed on cards from now on join the list by themselves, marked "{ADDED_DEPT}".
+            </p>
             <table className="staff-table">
-              <thead><tr><th>Name on cards</th><th className="num">Entries</th><th>Same person as</th></tr></thead>
-              <tbody>{unknown.slice(0, 80).map(u => <UnknownRow key={u.name} item={u} staff={staff} busy={!!busy} onLink={person => savePerson(person, { aliases: [...(person.aliases || []), u.name] }, `"${u.name}" now counts as ${person.name}.`)} />)}</tbody>
+              <thead><tr><th>Name on cards</th><th className="num">Entries</th><th>Who is it?</th></tr></thead>
+              <tbody>{unknown.slice(0, 80).map(u => <UnknownRow key={u.name} item={u} staff={staff} busy={!!busy} onLink={person => savePerson(person, { aliases: [...(person.aliases || []), u.name] }, `"${u.name}" now counts as ${person.name}.`)}
+                onAddNew={() => save({ staff: [{ name: u.name, department: ADDED_DEPT }] }, `${u.name} was added to the staff list.`)} />)}</tbody>
             </table>
           </section>
         )}
@@ -252,7 +259,7 @@ export default function StaffDirectory({ onBack, theme, onToggleTheme, embedded 
   );
 }
 
-function UnknownRow({ item, staff, busy, onLink }) {
+function UnknownRow({ item, staff, busy, onLink, onAddNew }) {
   const [pick, setPick] = useState(item.guess);
   const person = staff.find(p => p.name === pick);
   return (
@@ -262,10 +269,11 @@ function UnknownRow({ item, staff, busy, onLink }) {
       <td>
         <div className="staff-row-actions">
           <select className="kmc-input" value={pick} onChange={e => setPick(e.target.value)} aria-label={`Same person as ${item.name}`}>
-            <option value="">Not on the list</option>
+            <option value="">Choose who this is…</option>
             {staff.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
           </select>
           <button type="button" className="kmc-btn sm" disabled={busy || !person} onClick={() => onLink(person)}>Add spelling</button>
+          <button type="button" className="kmc-btn sm ghost" disabled={busy} onClick={onAddNew} title="A different person: add this name to the staff list">Add as new person</button>
         </div>
       </td>
     </tr>

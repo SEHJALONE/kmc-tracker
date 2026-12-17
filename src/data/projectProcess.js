@@ -222,13 +222,16 @@ export function projectTrack(proc, jobOrders = [], runs = []) {
   if (flat.length && done === flat.length) state = 'done';
   else if (runningAt > -1) state = 'running';
   else if (workedAt > -1 || done > 0) state = 'between';
-  const known = new Set(flat.map(s => `${s.line}|${s.code}`));
-  const elsewhere = mine.filter(r => !known.has(`${jobLine(jobById.get(r.jobOrderId))}|${clip(r.stationCode, 40).toUpperCase()}`));
-  const times = mine.flatMap(r => [r.startedAt, r.closedAt]).filter(Boolean).sort();
+  // Runs at a station since removed from the process are left out of the
+  // figures (kept apart as `elsewhere`).
+  const onProc = new Set(flat.flatMap(s => s.runs));
+  const elsewhere = mine.filter(r => !onProc.has(r));
+  const counted = mine.filter(r => onProc.has(r));
+  const times = counted.flatMap(r => [r.startedAt, r.closedAt]).filter(Boolean).sort();
   return {
     id: p.id, lines, stations: flat, at, state, done, total: flat.length,
     pct: flat.length ? Math.round((done / flat.length) * 100) : 0,
-    jobs, runs: mine, open: mine.filter(r => r.status === 'open'), elsewhere, lastAt: times[times.length - 1] || '',
+    jobs, runs: counted, open: counted.filter(r => r.status === 'open'), elsewhere, lastAt: times[times.length - 1] || '',
   };
 }
 

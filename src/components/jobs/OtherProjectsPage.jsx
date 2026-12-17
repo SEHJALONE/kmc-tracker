@@ -8,7 +8,7 @@ import {
   cutListKey, isOtherJob, jobLine, jobHeading, jobProgress, stateLabel, JOB_STATES, isActivityJob, groupBySpec,
 } from '../../data/jobOrders';
 import { useJobData, JOB_ERRORS } from '../../hooks/useJobData';
-import { firstLoad } from '../../data/jobOrders';
+import { firstLoad, reviewState, jobsToReview } from '../../data/jobOrders';
 import { normalizeProjectProcesses, withProjectProcess } from '../../data/projectProcess';
 import { readLiveCatalog } from '../../hooks/useCatalog';
 import { unitCardProjectId } from '../../data/projectUnits';
@@ -60,7 +60,8 @@ function JobsTab({ jobData }) {
   const [line, setLine] = useState('');
   const [showClosed, setShowClosed] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
-  const list = jobData.jobOrders.filter(j => isOtherJob(j) && (!line || jobLine(j) === line) && (showClosed || j.status === 'open'))
+  // Open job orders, and closed ones still waiting for review.
+  const list = jobData.jobOrders.filter(j => isOtherJob(j) && (!line || jobLine(j) === line) && (showClosed || j.status === 'open' || reviewState(j, jobData.runs) === 'awaiting'))
     .sort((a, b) => (a.status === b.status ? String(b.createdAt).localeCompare(String(a.createdAt)) : a.status === 'open' ? -1 : 1));
 
   if (editing) return (
@@ -91,6 +92,8 @@ function JobsTab({ jobData }) {
         const [, color] = JOB_STATES[p.state];
         const mine = manage.includes(jobLine(j));
         const locked = p.runs.length > 0;
+        // After the work, its reviewer may still correct it.
+        const reviewing = locked && !!reviewState(j, jobData.runs);
         return (
           <div key={j.id} className="kmc-panel" style={{ padding: '12px 16px', opacity: j.status === 'open' ? 1 : 0.65, borderLeft: `4px solid ${LINE_TINT[jobLine(j)]}` }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
@@ -101,8 +104,9 @@ function JobsTab({ jobData }) {
               <span style={{ fontSize: 12, fontWeight: 600, color }}>{stateLabel(j, p.state)}{p.runs.length ? ` · ${p.done}/${p.total} done` : ''}</span>
               <span style={{ flex: 1 }} />
               {mine && (
-                <button className="kmc-btn" disabled={locked} onClick={() => setEditing(j)} title={locked ? 'Work has already run on this job order, so it can no longer be edited.' : 'Edit this job order'}>
-                  {locked ? 'Edit (started)' : 'Edit'}
+                <button className="kmc-btn" disabled={locked && !reviewing} onClick={() => setEditing(reviewing ? { ...j, reviewEdit: true } : j)}
+                  title={reviewing ? 'Correct the job order as its reviewer (noted on it)' : locked ? 'Work is still running on this job order: it can be corrected once the work is done.' : 'Edit this job order'}>
+                  {reviewing ? 'Edit (review)' : locked ? 'Edit (started)' : 'Edit'}
                 </button>
               )}
               {mine && (
@@ -344,6 +348,9 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
   const [tab, setTab] = useState(TABS[0].id);
   const manage = jobData.manageLines || [];
   const msProjects = (jobData.otherProjects || []).filter(p => p.active !== false && (!p.lines?.length || p.lines.includes(MACHINE_SHOP_LINE)));
+  // Finished job orders waiting for this supervisor's review: a badge on the tab.
+  const toReview = jobsToReview(jobData.jobOrders.filter(isOtherJob), jobData.runs, manage).length;
+  const tabs = TABS.map(t => (t.id === 'Job orders' && toReview ? { ...t, badge: toReview } : t));
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: '20px 16px 60px', color: 'var(--text-primary)' }}>
       <button className="kmc-btn" onClick={onBack} style={{ marginBottom: 16 }}>← Home</button>
@@ -356,7 +363,7 @@ export default function OtherProjectsPage({ catalog, saveCatalog, canEditCatalog
       )}
       {manage.length > 0 && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>You manage: {manage.join(', ')}.</div>}
       {jobData.error && <div style={{ fontSize: 13, color: 'var(--accent-text)', marginBottom: 12 }}>{jobData.error}</div>}
-      <TabBar tabs={TABS} value={tab} onChange={setTab} label="Other project sections" />
+      <TabBar tabs={tabs} value={tab} onChange={setTab} label="Other project sections" />
       <TabStage tabKey={tab} index={TABS.findIndex(t => t.id === tab)}>
       {tab === 'Dashboard' && <ProjectDashboard processes={processes} register={jobData.otherProjects || []} jobData={jobData} />}
       {tab === 'Job orders' && <JobsTab jobData={jobData} />}

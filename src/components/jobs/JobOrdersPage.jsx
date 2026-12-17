@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { BUS_MODELS } from '../../utils/tcCatalog';
-import { groupBySpec, parseCutListCsv, cutListToRows, CUT_LIST_TEMPLATE_ROWS, downloadCsv, makeItem, jobProgress, JOB_STATES, isOtherJob } from '../../data/jobOrders';
+import { groupBySpec, parseCutListCsv, cutListToRows, CUT_LIST_TEMPLATE_ROWS, downloadCsv, makeItem, jobProgress, JOB_STATES, isOtherJob, reviewState, jobsToReview } from '../../data/jobOrders';
 import { machineShopMachines } from '../../utils/machines';
 import { useJobData, JOB_ERRORS } from '../../hooks/useJobData';
 import { firstLoad } from '../../data/jobOrders';
@@ -34,7 +34,8 @@ function JobsTab({ catalog, jobData }) {
   const [showClosed, setShowClosed] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
   // Bus job orders. Other projects' job orders are set up under Other Projects.
-  const list = jobData.jobOrders.filter(j => !isOtherJob(j) && (showClosed || j.status === 'open'))
+  // Open job orders, and closed ones still waiting for review.
+  const list = jobData.jobOrders.filter(j => !isOtherJob(j) && (showClosed || j.status === 'open' || reviewState(j, jobData.runs) === 'awaiting'))
     .sort((a, b) => (a.status === b.status ? new Date(b.createdAt) - new Date(a.createdAt) : a.status === 'open' ? -1 : 1));
 
   if (editing) return (
@@ -62,6 +63,8 @@ function JobsTab({ catalog, jobData }) {
         const p = jobProgress(j, jobData.runs);
         const [stateLabel, stateColor] = JOB_STATES[p.state];
         const locked = p.runs.length > 0;
+        // After the work, its reviewer may still correct it.
+        const reviewing = locked && !!reviewState(j, jobData.runs);
         return (
           <div key={j.id} className="kmc-panel" style={{ padding: '12px 16px', opacity: j.status === 'open' ? 1 : 0.6 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
@@ -71,9 +74,9 @@ function JobsTab({ catalog, jobData }) {
               <span style={{ fontSize: 12, fontWeight: 600, color: stateColor }}>{stateLabel}{p.runs.length ? ` · ${p.done}/${p.total} parts cut` : ''}</span>
               <span style={{ flex: 1 }} />
               {jobData.canManage && (
-                <button className="kmc-btn" disabled={locked} onClick={() => setEditing(j)}
-                  title={locked ? 'A machine has already run on this job order, so it can no longer be edited.' : 'Edit this job order'}>
-                  {locked ? 'Edit (machining started)' : 'Edit'}
+                <button className="kmc-btn" disabled={locked && !reviewing} onClick={() => setEditing(reviewing ? { ...j, reviewEdit: true } : j)}
+                  title={reviewing ? 'Correct the job order as its reviewer (noted on it)' : locked ? 'Machining is still going on: the job order can be corrected once it is done.' : 'Edit this job order'}>
+                  {reviewing ? 'Edit (review)' : locked ? 'Edit (machining started)' : 'Edit'}
                 </button>
               )}
               {jobData.canManage && (
@@ -247,6 +250,9 @@ function MaterialsTab({ catalog, jobData }) {
 
 export default function JobOrdersPage({ catalog, onBack }) {
   const jobData = useJobData();
+  // Finished job orders waiting for review: a badge on the Job orders tab.
+  const toReview = jobsToReview(jobData.jobOrders.filter(j => !isOtherJob(j)), jobData.runs, jobData.manageLines).length;
+  const tabs = TABS.map(t => (t.id === 'Job orders' && toReview ? { ...t, badge: toReview } : t));
   const [tab, setTab] = useState(TABS[0].id);
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: '20px 16px 60px', color: 'var(--text-primary)' }}>
@@ -259,7 +265,7 @@ export default function JobOrdersPage({ catalog, onBack }) {
         </div>
       )}
       {jobData.error && <div style={{ fontSize: 13, color: 'var(--accent-text)', marginBottom: 12 }}>{jobData.error}</div>}
-      <TabBar tabs={TABS} value={tab} onChange={setTab} label="Job order sections" />
+      <TabBar tabs={tabs} value={tab} onChange={setTab} label="Job order sections" />
       <TabStage tabKey={tab} index={TABS.findIndex(t => t.id === tab)}>
       {tab === 'Job orders' && <JobsTab catalog={catalog} jobData={jobData} />}
       {tab === 'Tracker' && <JobTracker catalog={catalog} jobData={jobData} />}

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import NameInput from './ui/NameInput';
 import { fetchSubmissions } from '../hooks/useSubmissionsData';
 import { fetchDowntimeLog, parseDowntimeLog } from '../hooks/useScoreboardData';
 import { ORG_UNITS, DIVISIONS, orgUnit, defaultUnitForLines } from '../data/orgStructure';
@@ -176,7 +177,7 @@ export default function DailyLogModal({ onClose, C, font }) {
               {[['operator', "Operator's"], ['supervisor', "Supervisor's"]].map(([who, title]) => (
                 <div key={who} style={{ display: 'contents' }}>
                   <div style={{ fontSize: 12, fontWeight: 600 }}>{title}</div>
-                  <input style={field} placeholder="Name" value={log[who].name} onChange={e => setPerson(who, { name: e.target.value })} />
+                  <NameInput style={field} placeholder="Name" aria-label={`${title} name`} value={log[who].name} onChange={v => setPerson(who, { name: v })} />
                   <input style={field} placeholder="Designation" value={log[who].designation} onChange={e => setPerson(who, { designation: e.target.value })} />
                 </div>
               ))}

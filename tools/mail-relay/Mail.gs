@@ -35,6 +35,9 @@
  *                          site's email boxes, each with a stop link (see
  *                          "Daily / weekly report schedules")
  *
+ * Directors get none of the automatic emails above unless they switch them on
+ * in Settings → My account (see "Directors: email only on request").
+ *
  * Limits: MailApp allows ~100 recipients/day on a consumer Gmail account and
  * ~1,500/day on Google Workspace; 25 MB per message.
  */
@@ -85,7 +88,46 @@ function mailKampalaNow_() {
 }
 function mailError_(message) { return response({ status: "error", message: message }); }
 
+// ── Directors: email only on request ─────────────────────────────────────────
+// Directors get no automatic tracker email (approval requests, access
+// requests, maintenance, reminders, rejections) unless they switch it on in
+// Settings → My account. Kept in Script Properties as a list of usernames.
+// Emails someone asked for still reach them: report emails sent to an address
+// typed in, report schedules (each with a stop link) and password codes.
+const DIRECTOR_MAIL_KEY = "director_mail_optin";
+function directorOptIns_() {
+  try { const v = JSON.parse(PropertiesService.getScriptProperties().getProperty(DIRECTOR_MAIL_KEY) || "[]"); return Array.isArray(v) ? v : []; }
+  catch (err) { return []; }
+}
+function directorWantsMail_(username) {
+  return directorOptIns_().indexOf(String(username || "").toLowerCase()) > -1;
+}
+function setDirectorWantsMail_(username, on) {
+  const me = String(username || "").toLowerCase();
+  const list = directorOptIns_().filter(function (u) { return u !== me; });
+  if (on) list.push(me);
+  PropertiesService.getScriptProperties().setProperty(DIRECTOR_MAIL_KEY, JSON.stringify(list));
+}
+// The addresses of directors who have not asked for tracker email.
+function directorsWithoutMail_() {
+  const wants = directorOptIns_(), out = {};
+  allUsers_().forEach(function (u) {
+    if (u.role !== "director" || !u.email || wants.indexOf(String(u.username).toLowerCase()) > -1) return;
+    out[String(u.email).trim().toLowerCase()] = true;
+  });
+  // An address also on an account that is not a director's still gets mail.
+  allUsers_().forEach(function (u) { if (u.role !== "director" && u.email) delete out[String(u.email).trim().toLowerCase()]; });
+  return out;
+}
+
 function mailSend_(opts) {
+  if (!opts.urgent && !opts.requested) {
+    const skip = directorsWithoutMail_();
+    const keep = function (a) { return !skip[String(a || "").trim().toLowerCase()]; };
+    const rest = opts.to.concat(opts.bcc || []).filter(keep);
+    if (!rest.length) return;
+    opts = Object.assign({}, opts, { to: [rest[0]], bcc: rest.slice(1) });
+  }
   const all = opts.to.length + (opts.bcc || []).length;
   const left = MailApp.getRemainingDailyQuota();
   if (left < all) {
@@ -192,7 +234,7 @@ function sendReportEmail_(params) {
 
   try {
     mailSend_({
-      to: r.valid,
+      to: r.valid, requested: true,
       subject: String(d.subject || "KMC Bus Production Dashboard Report").slice(0, 200),
       html: html,
       attachments: attachments,
@@ -615,7 +657,7 @@ function runScheduledReport() {
           '<p style="color:#64748b;font-size:12px;margin:8px 0 0;font-family:monospace;">Attachments: Slide PDF · Dashboard PDF · Excel Workbook</p>' +
         "</div>" + stop +
       "</div>";
-    mailSend_({ to: [addr], subject: subject, html: html, attachments: attachments });
+    mailSend_({ to: [addr], requested: true, subject: subject, html: html, attachments: attachments });
   });
   Logger.log("Scheduled report sent to " + to.join(", "));
 }
@@ -817,7 +859,7 @@ function runReportSchedules(nowMs) {
     try {
       const rep = reportAttachments_(s.from, s.to_date, cache);
       s.to.forEach(function (addr) {
-        mailSend_({ to: [addr], subject: s.subject, html: scheduledReportHtml_(s, rep.busCount, reportStopUrl_(addr, s.id)), attachments: rep.files });
+        mailSend_({ to: [addr], requested: true, subject: s.subject, html: scheduledReportHtml_(s, rep.busCount, reportStopUrl_(addr, s.id)), attachments: rep.files });
         sent++;
       });
       result = { lastSent: k.date, lastError: "" };

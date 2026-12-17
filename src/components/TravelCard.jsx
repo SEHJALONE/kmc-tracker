@@ -204,7 +204,8 @@ import CardSignoff, { SignOffSection, PinField, useMySignature } from './SignOff
 import { rememberActivity } from '../utils/stationActivities';
 import { signCard, signatureErrorText } from '../data/signature';
 import { cachedProfile } from '../data/profile';
-import { useStaff, tidyName, canonicalName } from '../data/staff';
+import { useStaff, tidyName, canonicalName, addStaffNames } from '../data/staff';
+import NameInput from './ui/NameInput';
 import { unitProjects } from './jobs/ProjectUnitStart';
 import { flatStations, unitTrack, unitCardProject, unitCardProjectId } from '../data/projectUnits';
 
@@ -345,18 +346,21 @@ function Tag({ label, onDel }) {
 }
 // `options`: names to suggest while typing (the staff list); `hint(v)` says
 // what will be added for what is typed, when that differs.
-function AddRow({ placeholder, onAdd, options = null, hint = null }) {
+// `names`: suggest names from the staff list while typing (picking one adds it).
+function AddRow({ placeholder, onAdd, names = false, hint = null }) {
   const [v, setV] = useState("");
-  const listId = options ? `add-row-${placeholder.replace(/[^a-z]/gi, "")}` : undefined;
   const note = hint && v.trim() ? hint(v) : "";
+  const add = x => { onAdd(x); setV(""); };
   return (
     <>
       <div style={css.addRow}>
-        <input style={css.addInp} value={v} onChange={e => setV(e.target.value)} placeholder={placeholder} list={listId} aria-label={placeholder}
-          onKeyDown={e => e.key === "Enter" && (onAdd(v), setV(""))} />
-        <button style={css.addBtn} onClick={() => { onAdd(v); setV(""); }}>+ ADD</button>
+        {names
+          ? <NameInput style={css.addInp} value={v} onChange={setV} onPick={add} placeholder={placeholder} aria-label={placeholder}
+              onKeyDown={e => e.key === "Enter" && add(v)} />
+          : <input style={css.addInp} value={v} onChange={e => setV(e.target.value)} placeholder={placeholder} aria-label={placeholder}
+              onKeyDown={e => e.key === "Enter" && add(v)} />}
+        <button style={css.addBtn} onClick={() => add(v)}>+ ADD</button>
       </div>
-      {options && <datalist id={listId}>{options.map(o => <option key={o} value={o} />)}</datalist>}
       {note && <div style={{ ...css.note, marginTop: 4 }}>{note}</div>}
     </>
   );
@@ -450,7 +454,6 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
   const [operators, setOperators] = useState([]);
   // The staff list: names to suggest, and the right spelling of names on file.
   const { staff } = useStaff();
-  const staffNames = useMemo(() => staff.map(p => p.name), [staff]);
   // Names remembered from older cards or the manpower allocation, in the list's
   // spelling (two spellings of one person become one tick box).
   useEffect(() => {
@@ -1272,6 +1275,8 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     };
     setSubmission(sub);
     goTo(4);
+    // Names not on the staff list yet join it, so they are suggested next time.
+    addStaffNames([...(sub.operators || []), sub.reviewer]);
 
     if (!unitMode) appendBusLog(vin, sub);
 
@@ -1365,6 +1370,8 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
     };
     setSubmission(sub);
     goTo(4);
+    // Names not on the staff list yet join it, so they are suggested next time.
+    addStaffNames([...(sub.operators || []), sub.reviewer]);
 
     // change 10: save to bus log in localStorage
     if (!unitMode) appendBusLog(vin, sub);
@@ -1706,7 +1713,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
                 <button style={{ background: "none", border: "none", cursor: "pointer", color: T.dimmer, fontSize: 13 }} title={opsKey(curCode) ? "Remove from this station's staff list for everyone" : "Remove"} aria-label={`Remove ${op}`} onClick={() => { if (opsKey(curCode)) { if (!confirm(`Remove ${op} from the staff list of ${curCode} for everyone?`)) return; stationCons.remove(opsKey(curCode), op); } const newOps = operators.filter(x => x !== op); setOperators(newOps); setSelOps(prev => prev.filter(x => x !== op)); if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, newOps); }}>×</button>
               </label>)}
             </div>
-            <AddRow placeholder="Add staff member name…" options={staffNames}
+            <AddRow placeholder="Add staff member name…" names
               hint={v => { if (!staff.length) return ""; const t = tidyName(v, staff); return t !== v.trim() ? `Will be added as ${t}` : canonicalName(v, staff) ? "" : "Not on the staff list: it is kept as typed."; }}
               onAdd={n => { if (!n.trim()) return; const name = tidyName(n, staff); if (operators.includes(name)) { setSelOps(prev => prev.includes(name) ? prev : [...prev, name]); return; } const newOps = [...operators, name]; setOperators(newOps); setSelOps(prev => [...prev, name]); if (curCode) LS.set(`kmc_station_ops_${memKey(curCode)}`, newOps); if (opsKey(curCode)) stationCons.add(opsKey(curCode), name, currentUserName || ""); }} />
             <div style={{ ...css.fld, marginTop: 14 }}>
@@ -2156,7 +2163,7 @@ export default function TravelCard({ prefillVin = "", prefillModel = "", prefill
             </select>
             {reviewer === "__other__" && (
               <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                <input style={css.inp} value={revOther} onChange={e => setRevOther(e.target.value)} placeholder="Enter reviewer name…" />
+                <NameInput style={css.inp} value={revOther} onChange={setRevOther} placeholder="Enter reviewer name…" aria-label="Reviewer name" />
                 {revOther.trim() && !reviewers.includes(revOther.trim()) && (
                   <button style={css.addBtn} onClick={() => { const n = revOther.trim(); setReviewers(prev => [...prev, n]); setReviewer(n); }}>+ SAVE TO REVIEWER LIST</button>
                 )}

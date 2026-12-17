@@ -6,6 +6,8 @@ import { useJobData, JOB_ERRORS } from '../../hooks/useJobData';
 import JobOrderSetup from './JobOrderSetup';
 import OtherJobSetup from './OtherJobSetup';
 import { myJobLines } from './MyJobOrders';
+import NameInput from '../ui/NameInput';
+import { addStaffNames } from '../../data/staff';
 
 // Legacy job orders: work done before it was recorded here.
 //   1  the line, then an existing job order, or a new legacy one (bus or other
@@ -17,6 +19,7 @@ import { myJobLines } from './MyJobOrders';
 const label = { display: 'block', fontSize: 10, fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 };
 const inp = { width: '100%', padding: '9px 11px', borderRadius: 10, border: '1px solid var(--input-border)', background: 'var(--input-bg)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', fontFamily: 'inherit' };
 
+const names = text => String(text || '').split(',').map(n => n.trim()).filter(Boolean);
 const blankRun = (operator = '') => ({ key: newTaskId(), code: '', operators: operator, start: '', end: '', done: {}, designed: '' });
 const toIso = v => { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toISOString(); };
 
@@ -49,9 +52,11 @@ export function RunsForm({ catalog, job, jobData, currentUserName = '', onSaved,
           project: job.project, busModel: job.busModel || '', vin: job.vins?.[0] || job.projectId || '', vins: job.vins || [],
           line: st.line, station: st.station, stationCode: st.code, designedMin: Number(r.designed) || 0, jobOrderId: job.id,
           activities: labels.map(name => ({ name, doneAt: r.done[name] ? closedAt : '', added: true })),
-          note: r.operators.trim() ? `Operators: ${r.operators.trim()}` : '',
+          note: names(r.operators).length ? `Operators: ${names(r.operators).join(', ')}` : '',
         });
       }
+      // Names not on the staff list yet join it.
+      addStaffNames(runs.flatMap(r => names(r.operators)));
       onSaved?.(runs.length);
     } catch (e) { setError(JOB_ERRORS[e.message] || e.message); }
     setBusy(false);
@@ -86,7 +91,7 @@ export function RunsForm({ catalog, job, jobData, currentUserName = '', onSaved,
             </div>
             <div>
               <label style={label} htmlFor={`lr-op-${r.key}`}>Operator(s)</label>
-              <input id={`lr-op-${r.key}`} style={inp} value={r.operators} onChange={e => setRun(r.key, { operators: e.target.value })} placeholder="Names, separated by commas" />
+              <NameInput multi id={`lr-op-${r.key}`} style={inp} value={r.operators} onChange={v => setRun(r.key, { operators: v })} placeholder="Names, separated by commas" />
             </div>
             <div>
               <label style={label} htmlFor={`lr-s-${r.key}`}>Started</label>

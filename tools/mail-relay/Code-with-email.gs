@@ -129,6 +129,8 @@ function doPost(e) {
     // Supervisors: delete a job order (with a reason) and comment on one.
     if (e && e.parameter && e.parameter.action === "deleteJobOrder")     return deleteJobOrder_(e.parameter);
     if (e && e.parameter && e.parameter.action === "commentJobOrder")    return commentJobOrder_(e.parameter);
+    // Supervisors: approve a finished job order, or send it back.
+    if (e && e.parameter && e.parameter.action === "reviewJobOrder")     return reviewJobOrder_(e.parameter);
     // Other (non-bus) projects: the register of project IDs.
     if (e && e.parameter && e.parameter.action === "saveOtherProjects")  return saveOtherProjects_(e.parameter);
 
@@ -2044,6 +2046,8 @@ function myRow_(session, addColumns) {
 function myProfile_(headers, row) {
   const u = dynamicUserRowToObject_(headers, row);
   u.photo = String(row[headers.indexOf("photo")] || "");
+  // Directors get tracker emails only when they ask for them (Mail.gs).
+  if (u.role === "director") u.wantsEmail = directorWantsMail_(u.username);
   return u;
 }
 
@@ -2093,6 +2097,8 @@ function updateMyProfile_(params) {
       if (String(d.newPassword).length < PASSWORD_MIN_LENGTH) return response({ status: "error", message: "weak-password" });
       needsPassword = true;
     }
+    // A director switching tracker emails on or off (kept in Script Properties).
+    if (d.wantsEmail !== undefined && cur.role === "director") setDirectorWantsMail_(s.username, d.wantsEmail === true);
     if (d.photo !== undefined) {
       const photo = String(d.photo || "");
       if (photo && (photo.length > PROFILE_PHOTO_MAX_CHARS || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(photo))) {
@@ -2783,7 +2789,10 @@ const JOB_ORDER_HEADERS = ["id", "project", "bus_model", "vins", "status", "item
   // Paint Shop / Parts Making order; comments: supervisors' notes to the
   // operators; status "deleted" keeps the row with who, when and why.
   "kind", "line", "project_id", "title", "activities", "due_date", "comments", "legacy",
-  "deleted_by", "deleted_at", "delete_reason"];
+  "deleted_by", "deleted_at", "delete_reason",
+  // Review once the work is done: a supervisor of the line approves it or
+  // sends it back (review_status "approved" | "returned"; blank = not yet).
+  "review_status", "reviewed_by", "reviewed_by_name", "reviewed_at", "review_note"];
 const JO_LINES = ["Machine Shop", "Paint Shop", "Parts Making"];
 const CUT_LISTS_TAB = "cut_lists";
 const CUT_LIST_HEADERS = ["bus_model", "items", "updated_by", "updated_at"];
@@ -2898,6 +2907,8 @@ function jobOrderRow_(h, r) {
     projectId: String(at("project_id") || ""), title: String(at("title") || ""), activities: joJson_(at("activities"), []),
     dueDate: iso(at("due_date")).slice(0, 10), comments: joJson_(at("comments"), []), legacy: String(at("legacy") || "") === "yes",
     deletedBy: String(at("deleted_by") || ""), deletedAt: iso(at("deleted_at")), deleteReason: String(at("delete_reason") || ""),
+    reviewStatus: String(at("review_status") || ""), reviewedBy: String(at("reviewed_by") || ""),
+    reviewedByName: String(at("reviewed_by_name") || ""), reviewedAt: iso(at("reviewed_at")), reviewNote: String(at("review_note") || ""),
   };
 }
 
@@ -3050,9 +3061,17 @@ function saveJobOrder_(params) {
       const set = function (n, v) { const c = t.h.indexOf(n); if (c > -1) t.sh.getRange(f.row, c + 1).setValue(v); };
       // Close / reopen only.
       if (d.statusOnly) { set("status", status); set("updated_at", now); return response({ status: "ok", id: String(d.id) }); }
-      // Once work has run on it, the order stays as it was worked.
+      // Once work has run on it, the order stays as it was worked, except
+      // when its reviewer corrects it (reviewEdit), which is noted on it.
       const only = {}; only[String(d.id)] = true;
-      if (jobRuns_(SpreadsheetApp.openById(TRACKER_SHEET_ID), only).length) return response({ status: "error", message: "job-order-started" });
+      if (!d.reviewEdit && jobRuns_(SpreadsheetApp.openById(TRACKER_SHEET_ID), only).length) return response({ status: "error", message: "job-order-started" });
+      if (d.reviewEdit) {
+        const me = userRecord_(user.username) || {};
+        const comments = (Array.isArray(f.job.comments) ? f.job.comments : []).concat([{
+          by: user.username, byName: joClip_(me.fullName || user.username, 120), at: now, text: "Job order corrected during review.",
+        }]).slice(-50);
+        set("comments", JSON.stringify(comments));
+      }
       set("project", project); set("bus_model", busModel); set("vins", JSON.stringify(vins)); set("status", status);
       set("items", itemsText); set("activities", actsText); set("notes", joClip_(d.notes, 500)); set("updated_at", now);
       set("project_id", projectId); set("title", joClip_(d.title, 200)); set("due_date", dueDate);
@@ -3118,6 +3137,41 @@ function commentJobOrder_(params) {
     t.sh.getRange(f.row, t.h.indexOf("comments") + 1).setValue(JSON.stringify(comments));
     t.sh.getRange(f.row, t.h.indexOf("updated_at") + 1).setValue(now);
     return response({ status: "ok", id: f.job.id, comments: comments });
+  } finally { lock.releaseLock(); }
+}
+
+// Review of a job order once its work is done: a supervisor of its line (the
+// one who did the work too) approves it, which closes it, or sends it back,
+// which reopens it with the reason as a comment the operators see. Either can
+// be changed later: an approved job order can still be sent back.
+function reviewJobOrder_(params) {
+  const user = verifySession_(params.session);
+  if (!user) return response({ status: "error", message: "unauthorized" });
+  let d;
+  try { d = JSON.parse(params.payload || "{}"); } catch (err) { return response({ status: "error", message: "bad-json" }); }
+  const decision = d.decision === "approve" ? "approved" : d.decision === "return" ? "returned" : "";
+  if (!decision) return response({ status: "error", message: "bad-decision" });
+  const note = joClip_(d.note, 1000);
+  if (decision === "returned" && !note) return response({ status: "error", message: "missing-return-reason" });
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const t = jobOrdersSheet_();
+    const f = findJobOrder_(t, d.id);
+    if (!f) return response({ status: "error", message: "job-order-not-found" });
+    if (f.job.status === "deleted") return response({ status: "error", message: "job-order-deleted" });
+    if (!canManageLine_(user, f.job.line)) return response({ status: "error", message: lineError_(f.job.line) });
+    const me = userRecord_(user.username) || {};
+    const name = joClip_(me.fullName || user.username, 120);
+    const now = new Date().toISOString();
+    const set = function (n, v) { const c = t.h.indexOf(n); if (c > -1) t.sh.getRange(f.row, c + 1).setValue(v); };
+    set("review_status", decision); set("reviewed_by", user.username); set("reviewed_by_name", name);
+    set("reviewed_at", now); set("review_note", note);
+    set("status", decision === "approved" ? "closed" : "open");
+    const text = decision === "approved" ? "Approved" + (note ? ": " + note : ".") : "Sent back for changes: " + note;
+    const comments = (Array.isArray(f.job.comments) ? f.job.comments : []).concat([{ by: user.username, byName: name, at: now, text: text }]).slice(-50);
+    set("comments", JSON.stringify(comments));
+    set("updated_at", now);
+    return response({ status: "ok", id: f.job.id, reviewStatus: decision });
   } finally { lock.releaseLock(); }
 }
 

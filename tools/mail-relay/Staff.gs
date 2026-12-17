@@ -104,6 +104,9 @@ function staffApi_(p) {
     });
   }
 
+  // Anyone filing a card: full names that are nobody on the list join it.
+  if (p.action === "staffAddNames") return staffAddNames_(user, p);
+
   if (!admin) return response({ status: "error", message: "not-allowed" });
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -111,6 +114,38 @@ function staffApi_(p) {
     if (p.action === "staffSave") return staffSave_(p);
     if (p.action === "staffFixNames") return staffFixNames_(user, p);
     return response({ status: "error", message: "Unknown staff action." });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Names typed on cards that match nobody on the list (name or other
+// spelling, word order free) are added with department STAFF_ADDED_DEPT.
+// At most 20 per call; a name needs two words of two letters or more.
+var STAFF_ADDED_DEPT = "Added from a card";
+function staffAddNames_(user, p) {
+  var given;
+  try { given = JSON.parse(p.names || "[]"); } catch (e) { given = []; }
+  if (!Array.isArray(given)) given = [];
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var list = staffRead_();
+    var known = {};
+    list.forEach(function (s) { [s.name].concat(s.aliases).forEach(function (n) { known[staffKey_(n)] = true; }); });
+    var added = [];
+    given.slice(0, 20).forEach(function (raw) {
+      var name = staffTitle_(String(raw == null ? "" : raw).replace(/\s+/g, " ").trim().slice(0, 120));
+      var words = staffNorm_(name).split(" ").filter(function (w) { return w.length > 1; });
+      var k = staffKey_(name);
+      if (words.length < 2 || !k || known[k]) return;
+      known[k] = true;
+      added.push({ name: name, department: STAFF_ADDED_DEPT, designation: "", aliases: [], username: "" });
+    });
+    if (!added.length) return response({ status: "ok", added: 0 });
+    var out = list.concat(added).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    staffWrite_(out);
+    return response({ status: "ok", added: added.length });
   } finally {
     lock.releaseLock();
   }
@@ -139,7 +174,9 @@ function staffSave_(p) {
   var byKey = {};
   current.forEach(function (s) { byKey[staffKey_(s.name)] = s; });
   var replace = p.mode === "replace";
-  var out = replace ? [] : current.slice();
+  // A new upload keeps the people added from cards who are not in it: an
+  // administrator removes them, or adds them as someone's other spelling.
+  var out = replace ? current.filter(function (s) { return s.department === STAFF_ADDED_DEPT; }) : current.slice();
   incoming.forEach(function (s) {
     var old = byKey[staffKey_(s.name)];
     var merged = {
@@ -150,9 +187,13 @@ function staffSave_(p) {
       }),
       username: s.keepUsername ? (old ? old.username : "") : s.username,
     };
-    if (!replace && old) out[out.indexOf(old)] = merged;
+    if (old && out.indexOf(old) > -1) out[out.indexOf(old)] = merged;
     else out.push(merged);
   });
+  // A name added from a card that is now someone's name or other spelling goes.
+  var listed = {};
+  out.forEach(function (s) { if (s.department !== STAFF_ADDED_DEPT) [s.name].concat(s.aliases).forEach(function (n) { listed[staffKey_(n)] = true; }); });
+  out = out.filter(function (s) { return s.department !== STAFF_ADDED_DEPT || !listed[staffKey_(s.name)]; });
   if (p.remove) {
     var gone = [].concat(JSON.parse(p.remove)).map(staffKey_);
     out = out.filter(function (s) { return gone.indexOf(staffKey_(s.name)) < 0; });

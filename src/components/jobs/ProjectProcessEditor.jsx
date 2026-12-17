@@ -8,6 +8,7 @@ import { projectImageFromFile } from '../../utils/projectImage';
 import { lineStations } from '../../utils/machines';
 import { readLiveCatalog } from '../../hooks/useCatalog';
 import { JOB_ERRORS } from '../../hooks/useJobData';
+import NameInput from '../ui/NameInput';
 
 // Set up (or change) an other project in one place, like Catalog Admin does for
 // a bus model: its ID and name, the lines that work on it in the order the work
@@ -65,7 +66,7 @@ function LineEditor({ catalog, value, index, count, onChange, onMove, onRemove, 
               <input style={inp} aria-label={`${value.line} station ${i + 1} name`} value={s.name} onChange={e => setStation(i, { name: e.target.value })} />
               {unitMode && <input style={inp} type="number" min="0" step="0.5" aria-label={`${value.line} station ${i + 1} standard minutes`} title="Standard time in minutes"
                 value={s.minutes ?? ''} placeholder="min" onChange={e => setStation(i, { minutes: e.target.value })} />}
-              {unitMode && <input style={inp} aria-label={`${value.line} station ${i + 1} who`} value={s.crew || ''} placeholder="Who (team)" onChange={e => setStation(i, { crew: e.target.value })} />}
+              {unitMode && <NameInput multi style={inp} aria-label={`${value.line} station ${i + 1} who`} value={s.crew || ''} placeholder="Who (team)" onChange={v => setStation(i, { crew: v })} />}
               <span style={{ display: 'flex', gap: 4 }}>
                 {unitMode && <button className="kmc-btn ghost" style={small} onClick={() => setOpenActs(o => (o === i ? null : i))} aria-expanded={openActs === i}>
                   Activities ({(s.activities || []).length})</button>}

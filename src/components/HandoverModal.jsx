@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useHandoverData, SHIFTS, LINES, HOUSEKEEPING_STATUSES } from '../hooks/useHandoverData';
+import NameInput from './ui/NameInput';
 
 export const STATUS_COLOR = {
   'Open':         '#f59e0b',
@@ -210,7 +211,7 @@ export default function HandoverModal({ mode = 'new', handover = null, role = 'u
                 </div>
                 <div style={{ marginBottom: 12 }}>
                   <label style={{ display: 'block', fontSize: 10, color: 'var(--text-dim)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 5 }}>Your name *</label>
-                  <Inp value={ackName} onChange={e => setAckName(e.target.value)} placeholder="Full name of incoming supervisor" />
+                  <NameInput style={inputSx} value={ackName} onChange={setAckName} placeholder="Full name of incoming supervisor" />
                 </div>
                 {errMsg && <div style={{ marginBottom: 12, padding: '8px 10px', background: '#dc262618', border: '1px solid #dc262644', borderRadius: 4, fontSize: 11, color: '#dc2626' }}>{errMsg}</div>}
                 <button onClick={handleAcknowledge} disabled={busy} style={{ width: '100%', padding: '10px 0', background: '#10b981', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.7 : 1, letterSpacing: '0' }}>
@@ -242,10 +243,10 @@ export default function HandoverModal({ mode = 'new', handover = null, role = 'u
                 </Sel>
               </Field>
               <Field label="Outgoing supervisor" required half>
-                <Inp value={outgoingSupervisor} onChange={e => setOutgoingSupervisor(e.target.value)} placeholder="Full name" />
+                <NameInput style={inputSx} value={outgoingSupervisor} onChange={setOutgoingSupervisor} placeholder="Full name" />
               </Field>
               <Field label="Incoming supervisor" half>
-                <Inp value={incomingSupervisor} onChange={e => setIncomingSupervisor(e.target.value)} placeholder="Full name (if known)" />
+                <NameInput style={inputSx} value={incomingSupervisor} onChange={setIncomingSupervisor} placeholder="Full name (if known)" />
               </Field>
 
               <SectionHd>Production Status</SectionHd>

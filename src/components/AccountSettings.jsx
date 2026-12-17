@@ -187,6 +187,7 @@ export default function AccountSettings({ theme, onToggleTheme, onBack, username
           <div style={{ ...hint, marginTop: 10 }}>
             Notifications and password-reset codes go to this email. The username can only be changed by the system admin.
           </div>
+          {account?.role === 'director' && <DirectorMail account={account} onChange={setAccount} />}
         </section>
 
         <section className="kmc-panel" style={{ padding: 20 }}>
@@ -215,5 +216,31 @@ export default function AccountSettings({ theme, onToggleTheme, onBack, username
         <MoreAccessRequest assignedStations={stations} />
       </div>
     </PageShell>
+  );
+}
+
+// Directors get no automatic tracker email (approval requests, reminders and
+// the like) unless they switch it on here. Saved at once.
+function DirectorMail({ account, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const on = account.wantsEmail === true;
+  async function toggle(next) {
+    setBusy(true); setNote('');
+    const r = await saveMyProfile({ wantsEmail: next });
+    setBusy(false);
+    if (!r.ok) { setNote(profileErrorText(r)); return; }
+    onChange(r.user);
+    setNote(r.user?.wantsEmail === next ? (next ? 'Tracker emails are on.' : 'Tracker emails are off.') : 'The server did not keep this setting. The system admin needs to update the live script.');
+  }
+  return (
+    <div style={{ marginTop: 14, display: 'grid', gap: 4 }}>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13, color: 'var(--text-primary)', cursor: busy ? 'wait' : 'pointer' }}>
+        <input type="checkbox" checked={on} disabled={busy} onChange={e => toggle(e.target.checked)} style={{ marginTop: 3 }} />
+        <span><strong>Email me tracker notifications</strong> (cards and requests waiting for approval, maintenance, reminders).
+          Off by default for directors. Reports you ask for still come either way.</span>
+      </label>
+      {note && <span role="status" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{note}</span>}
+    </div>
   );
 }

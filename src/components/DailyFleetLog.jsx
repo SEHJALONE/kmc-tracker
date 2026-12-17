@@ -4,6 +4,7 @@ import { isActive } from '../data/catalogConfig';
 import { useBusSightings } from '../hooks/useBusSightings';
 import { useCatalog } from '../hooks/useCatalog';
 import { fetchSubmissions } from '../hooks/useSubmissionsData';
+import NameInput from './ui/NameInput';
 
 const DEFAULT_MODELS = ['7m EVS', '8.5m EVS', '10.5m EVS', '12m EVS', '10.5m KDC', '12m KDC', '13m KEC'];
 
@@ -228,8 +229,7 @@ export default function DailyFleetLog({ onBack, theme = 'dark', currentUserName 
           </div>
           <div>
             <label style={lbl}>Logged By</label>
-            <input list="dal-people" style={{ ...inp, width: 160 }} value={loggedBy} onChange={e => setLoggedBy(e.target.value)} placeholder="Your name" />
-            <datalist id="dal-people">{opts.people.map(n => <option key={n} value={n} />)}</datalist>
+            <NameInput style={inp} wrapStyle={{ width: 160, flex: 'none' }} value={loggedBy} onChange={setLoggedBy} placeholder="Your name" aria-label="Logged by" />
           </div>
           <button onClick={handleAdd} disabled={saving} style={{
             background: GR, border: 'none', color: '#fff', borderRadius: 5, padding: '10px 20px',

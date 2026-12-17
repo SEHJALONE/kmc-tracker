@@ -8,6 +8,7 @@ import { matchesStatus, matchesProject } from './utils/trackerFilters';
 import { useBreakpoint } from './hooks/useBreakpoint';
 import { lookupStation, sameStationCode, stationLineOf } from './data/stations';
 import { localOpenTaskCount } from './hooks/useTravelTasks';
+import { usePendingAccessCount } from './hooks/useAccessRequests';
 import LineTracker from './components/LineTracker';
 import Dashboard from './components/Dashboard';
 import BusReport from './components/BusReport';
@@ -377,7 +378,10 @@ export default function App() {
 
   // Work waiting, shown as counts on the home screen. "To review" uses the same
   // scope as the Pending Reviews page.
+  // Sign-up requests waiting, for the badge on User Management (admins only).
+  const pendingAccess = usePendingAccessCount(authed && role === 'systemadmin');
   const homeCounts = {
+    accessRequests: pendingAccess,
     openTasks: localOpenTaskCount(username),
     toReview: allCards.filter(c => ['pending_review', 'pending', 'rejected', ''].includes(c.approvalStatus)).filter(c => {
       if (!cardInWorkScope(c, work)) return false;

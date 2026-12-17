@@ -76,7 +76,7 @@ Cancel adds them to the end instead.`);
     if (!items.some(it => it.cut)) return setError('Tick at least one part to cut.');
     setBusy(true);
     try {
-      const r = await jobData.saveJobOrder({ id: job?.id, project, busModel, vins, items, notes, status, specMachines: job?.specMachines, legacy });
+      const r = await jobData.saveJobOrder({ id: job?.id, project, busModel, vins, items, notes, status, specMachines: job?.specMachines, legacy, reviewEdit: !!job?.reviewEdit });
       onSaved?.(r.id);
     } catch (e) { setError(JOB_ERRORS[e.message] || e.message); }
     setBusy(false);
@@ -86,7 +86,7 @@ Cancel adds them to the end instead.`);
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="kmc-panel" style={{ padding: '16px 18px', display: 'grid', gap: 14 }}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-heading)' }}>{job ? `Edit job order ${job.id}` : legacy ? 'Legacy job order - Machine Shop' : 'New job order - Machine Shop'}</div>
+        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-heading)' }}>{job ? `${job.reviewEdit ? 'Review: correct' : 'Edit'} job order ${job.id}` : legacy ? 'Legacy job order - Machine Shop' : 'New job order - Machine Shop'}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
           <div>
             <label style={label} htmlFor="jo-project">Bus project</label>

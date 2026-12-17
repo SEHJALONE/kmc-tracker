@@ -71,3 +71,59 @@ describe('staff list on the server', () => {
     expect(env.rows('operators').slice(1).map(r => r[5])).toEqual(['Amani Kigozi', 'KIGOZZI AMANI', 'Someone Else']);
   });
 });
+
+describe('names typed on cards join the staff list', () => {
+  let env, op;
+  beforeEach(async () => {
+    env = loadScripts(SOURCES);
+    for (const u of [{ username: 'boss', role: 'systemadmin', fullName: 'Sys Admin' }, { username: 'op', role: 'user', fullName: 'Op One' }]) {
+      await env.call({ action: 'createDynamicUser', ...ADMIN, payload: JSON.stringify({ password: PW, ...u }) });
+    }
+    const admin = (await env.call({ action: 'login', username: 'boss', password: PW })).session;
+    op = (await env.call({ action: 'login', username: 'op', password: PW })).session;
+    await env.call({ action: 'staffSave', session: admin, mode: 'replace', staff: JSON.stringify([{ name: 'Amani Kigozzi', aliases: ['Amani Kigozi'] }]) });
+  });
+
+  it('adds full names nobody on the list has, from any signed-in person', async () => {
+    const r = await env.call({ action: 'staffAddNames', session: op, names: JSON.stringify(['kigozi amani', 'Juma', 'new  PERSON', 'New Person']) });
+    expect(r).toMatchObject({ status: 'ok', added: 1 });
+    const list = (await env.call({ action: 'staffList', session: op })).staff;
+    expect(list.map(s => [s.name, s.department])).toEqual([['Amani Kigozzi', ''], ['New Person', 'Added from a card']]);
+    expect((await env.call({ action: 'staffAddNames', session: 'nope', names: '["A B"]' })).message).toBe('unauthorized');
+  });
+
+  it('a later upload keeps them, unless they are now someone on the list', async () => {
+    await env.call({ action: 'staffAddNames', session: op, names: JSON.stringify(['New Person', 'Other Person']) });
+    const admin = (await env.call({ action: 'login', username: 'boss', password: PW })).session;
+    const r = await env.call({ action: 'staffSave', session: admin, mode: 'replace', staff: JSON.stringify([{ name: 'Amani Kigozzi' }, { name: 'Other Person', department: 'PRODUCTION' }]) });
+    expect(r.staff.map(s => [s.name, s.department])).toEqual([['Amani Kigozzi', ''], ['New Person', 'Added from a card'], ['Other Person', 'PRODUCTION']]);
+  });
+});
+
+describe('directors and email', () => {
+  let env;
+  beforeEach(async () => {
+    env = loadScripts(SOURCES);
+    for (const u of [
+      { username: 'dir', role: 'director', email: 'dir@kmc.example', fullName: 'Dee Rector' },
+      { username: 'sup', role: 'supervisor', email: 'sup@kmc.example', fullName: 'Sue Pervisor' },
+    ]) await env.call({ action: 'createDynamicUser', ...ADMIN, payload: JSON.stringify({ password: PW, ...u }) });
+  });
+  const send = extra => env.sandbox.mailSend_({ to: ['dir@kmc.example'], bcc: ['sup@kmc.example'], subject: 'x', html: 'x', ...extra });
+
+  it('get no automatic email until they switch it on', async () => {
+    send();
+    expect([...env.mail[0].to, ...(env.mail[0].bcc || [])]).toEqual(['sup@kmc.example']);
+    const session = (await env.call({ action: 'login', username: 'dir', password: PW })).session;
+    const r = await env.call({ action: 'updateMyProfile', session, payload: JSON.stringify({ wantsEmail: true }) });
+    expect(r.user.wantsEmail).toBe(true);
+    send();
+    expect([...env.mail[1].to, ...(env.mail[1].bcc || [])].sort()).toEqual(['dir@kmc.example', 'sup@kmc.example']);
+  });
+
+  it('still get emails they asked for (reports, password codes)', () => {
+    send({ requested: true, bcc: [] });
+    send({ urgent: true, bcc: [] });
+    expect(env.mail.map(m => m.to[0])).toEqual(['dir@kmc.example', 'dir@kmc.example']);
+  });
+});

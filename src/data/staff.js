@@ -96,6 +96,24 @@ export function spellingsOf(person, accountName = '') {
   return [...new Set([person?.name, ...(person?.aliases || []), accountName].filter(Boolean).map(nameKey))];
 }
 
+// ---- new names join the list --------------------------------------------------
+// Names typed on a card that are nobody on the list are added to it (as
+// "Added from a card"), so the next person is offered them. Never waits and
+// never fails loudly: the card is filed either way. An administrator can
+// merge an added name into someone's other spellings, or remove it.
+export async function addStaffNames(names = []) {
+  try {
+    const r = await loadStaff();
+    const staff = r.ok ? r.staff || [] : [];
+    const fresh = [...new Set((names || []).map(n => String(n || '').replace(/\s+/g, ' ').trim())
+      .filter(n => normName(n).split(' ').filter(w => w.length > 1).length >= 2)   // a full name, not "Juma"
+      .filter(n => !canonicalName(n, staff) && !suggestName(n, staff)))];
+    if (!fresh.length) return;
+    const res = await staffCall('staffAddNames', { names: fresh });
+    if (res.ok && res.added) loadStaff({ fresh: true });
+  } catch { /* the list catches up next time */ }
+}
+
 // ---- loading ----------------------------------------------------------------
 let cache = null;   // { at, promise }
 export function loadStaff({ fresh = false } = {}) {

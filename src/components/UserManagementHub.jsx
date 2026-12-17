@@ -4,6 +4,7 @@ import TabBar, { TabStage } from './ui/TabBar';
 import UserManagement from './UserManagement';
 import AccessRequests from './AccessRequests';
 import { useStaff, canonicalName } from '../data/staff';
+import { usePendingAccessCount } from '../hooks/useAccessRequests';
 
 const StaffDirectory = lazy(() => import('./StaffDirectory'));
 const MyPerformance = lazy(() => import('./MyPerformance'));
@@ -28,6 +29,9 @@ export default function UserManagementHub({ onBack, theme, onToggleTheme, role, 
   const [tab, setTab] = useState(initialTab);
   const [focus, setFocus] = useState({ user: initialUsername, staffQuery: '', who: '', n: 0 });
   const { staff } = useStaff();
+  // Sign-up requests waiting: a badge on the Access requests tab.
+  const pending = usePendingAccessCount(role === 'systemadmin' || role === 'useradmin');
+  const tabs = TABS.map(t => (t.id === 'requests' && pending ? { ...t, badge: pending } : t));
   const go = (t, patch) => { setFocus(f => ({ ...f, ...patch, n: f.n + 1 })); setTab(t); window.scrollTo(0, 0); };
 
   // The Performance tab wants a listed name, or "text:<name>" for someone not on the list.
@@ -40,7 +44,7 @@ export default function UserManagementHub({ onBack, theme, onToggleTheme, role, 
 
   return (
     <PageShell title="User Management" subtitle="Users, access requests, staff list and performance" onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} wide>
-      <TabBar tabs={TABS} value={tab} onChange={setTab} label="User management sections" />
+      <TabBar tabs={tabs} value={tab} onChange={setTab} label="User management sections" />
       <TabStage tabKey={tab} index={TABS.findIndex(t => t.id === tab)}>
         {tab === 'users' && (
           <UserManagement key={`u${focus.n}`} embedded theme={theme} role={role} initialUsername={focus.user}

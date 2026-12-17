@@ -107,6 +107,8 @@ export function useJobData() {
     assignMachines: (id, specMachines) => call('assignJobMachines', { id, specMachines }),
     deleteJobOrder: (id, reason) => call('deleteJobOrder', { id, reason }),
     commentJobOrder: (id, text) => call('commentJobOrder', { id, text }),
+    // decision: 'approve' | 'return' (a note is required to send it back).
+    reviewJobOrder: (id, decision, note = '') => call('reviewJobOrder', { id, decision, note }),
     saveOtherProjects: projects => call('saveOtherProjects', { projects }),
     // A past run, filed closed (legacy). Same shape as a Start/End task.
     saveLegacyRun: task => call('saveTravelTask', { ...task, status: 'closed', source: 'legacy' }),
@@ -129,6 +131,8 @@ export const JOB_ERRORS = {
   'bad-line': 'Choose the line: Machine Shop, Paint Shop or Parts Making.',
   'bad-period': 'Choose a period whose start is before its end.',
   'job-order-not-found': 'That job order no longer exists. Refresh and try again.',
+  'missing-return-reason': 'Say what needs changing before sending it back.',
+  'bad-decision': 'Choose Approve or Send back.',
 };
 
 export { firstLoad } from '../data/jobOrders';

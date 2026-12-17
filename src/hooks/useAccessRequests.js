@@ -115,3 +115,27 @@ export function useAccessRequests() {
 
   return { requests, loading, loadError, submitRequest, updateRequest, deleteRequest, refreshRequests: fetchRequests };
 }
+
+// How many sign-up requests are waiting, for the badge on User Management.
+// Only for administrators (`enabled`): starts from the saved copy, then asks
+// the server, again every few minutes while the page is visible.
+export function usePendingAccessCount(enabled) {
+  const count = list => (list || []).filter(r => r.status === 'pending').length;
+  const [n, setN] = useState(() => (enabled ? count(loadCache()) : 0));
+  useEffect(() => {
+    if (!enabled) { setN(0); return undefined; }
+    let alive = true;
+    const load = async () => {
+      const r = await post({ action: 'listAccessRequests', ...sessionParam() });
+      if (!alive || !r.ok) return;
+      const list = r.json.requests || [];
+      saveCache(list);
+      setN(count(list));
+    };
+    setN(count(loadCache()));
+    load();
+    const id = setInterval(() => { if (document.visibilityState === 'visible') load(); }, REFRESH_INTERVAL);
+    return () => { alive = false; clearInterval(id); };
+  }, [enabled]);
+  return n;
+}

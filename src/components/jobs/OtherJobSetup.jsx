@@ -79,7 +79,7 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
       const r = await jobData.saveJobOrder({
         id: job?.id, kind: 'other', line, projectId, project: project?.name || '', title: title.trim(), dueDate, notes,
         vins: vinId.trim() ? [vinId.trim().toUpperCase()] : [],
-        items: fillPartCodes(parts, projectId), activities: machine ? [] : acts, status: job?.status || 'open', specMachines: job?.specMachines, legacy,
+        items: fillPartCodes(parts, projectId), activities: machine ? [] : acts, status: job?.status || 'open', specMachines: job?.specMachines, legacy, reviewEdit: !!job?.reviewEdit,
       });
       onSaved?.(r.id);
     } catch (e) { setError(JOB_ERRORS[e.message] || e.message); }
@@ -90,7 +90,7 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="kmc-panel" style={{ padding: '16px 18px', display: 'grid', gap: 14 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-heading)' }}>
-          {job ? `Edit job order ${job.id}` : legacy ? 'Legacy job order - other project' : 'New job order - other project'}
+          {job ? `${job.reviewEdit ? 'Review: correct' : 'Edit'} job order ${job.id}` : legacy ? 'Legacy job order - other project' : 'New job order - other project'}
         </div>
         {legacy && <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>For a job that was done before it was recorded here. It is saved as closed; fill in its runs (times, operators, what was done) next.</div>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>

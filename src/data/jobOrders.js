@@ -410,6 +410,30 @@ export const linesToShow = (ownLines, otherLine) => (otherLine && JO_LINES.inclu
 // True until the job data has come in once (a refresh later does not count).
 export const firstLoad = jobData => !(jobData?.loaded ?? !jobData?.loading);
 export const isLiveJob = job => job && job.status !== 'deleted';
+
+// Review once the work is done. A job order's work is done when every part or
+// activity is ticked with nothing running, or when it was closed (legacy
+// orders are filed closed). Then a supervisor of its line approves it or
+// sends it back (reviewJobOrder_). States: 'approved' | 'returned' |
+// 'awaiting' (done, not reviewed) | '' (work still going on).
+export function reviewState(job, runs) {
+  if (!job || job.status === 'deleted') return '';
+  if (job.reviewStatus === 'approved') return 'approved';
+  const p = jobProgress(job, runs);
+  const done = !p.open.length && (p.state === 'machined' || job.status === 'closed');
+  if (job.reviewStatus === 'returned') {
+    // Sent back, then worked on again (or closed) and done: up for review again.
+    const again = job.status === 'closed' || (p.lastAt && job.reviewedAt && p.lastAt > job.reviewedAt);
+    return done && again ? 'awaiting' : 'returned';
+  }
+  return done ? 'awaiting' : '';
+}
+export const REVIEW_STATES = {
+  awaiting: ['Awaiting review', '#f59e0b'], approved: ['Approved', '#10b981'], returned: ['Sent back', '#dc2626'],
+};
+// Job orders waiting for this person's review (lines they manage).
+export const jobsToReview = (jobs, runs, manageLines) =>
+  (jobs || []).filter(j => (manageLines || []).includes(jobLine(j)) && reviewState(j, runs) === 'awaiting');
 // Cut lists of other projects sit beside the bus models' under this key.
 export const cutListKey = projectId => `OP:${String(projectId || '').toUpperCase()}`;
 // Remembered machine per specification: per bus model, or per other project.

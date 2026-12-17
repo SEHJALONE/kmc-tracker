@@ -14,6 +14,7 @@ import CardSignoff, { PinField, useMySignature } from './SignOff';
 import { cachedProfile } from '../data/profile';
 import TabBar, { TabStage } from './ui/TabBar';
 import { canReviewCards } from '../data/roles';
+import NameInput from './ui/NameInput';
 
 // "2026-11-14T08:30" for a datetime-local box, from whatever the sheet holds.
 function toLocalInput(v) {
@@ -542,7 +543,7 @@ Correct it with Edit details before approving, or send the card back.`); return;
             )}
             <div style={{ marginBottom: 14 }}>
               <label style={{ display: 'block', fontSize: 10, color: muted, fontFamily: mono, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 5 }}>Reviewer name</label>
-              <input style={inp} value={reviewFields.reviewer} onChange={e => setReviewFields(f => ({ ...f, reviewer: e.target.value }))} placeholder="Your name" />
+              <NameInput style={inp} value={reviewFields.reviewer} onChange={v => setReviewFields(f => ({ ...f, reviewer: v }))} placeholder="Your name" aria-label="Reviewer name" />
             </div>
             <div style={{ marginBottom: 18 }}>
               <label style={{ display: 'block', fontSize: 10, color: muted, fontFamily: mono, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 5 }}>Comments (optional)</label>
