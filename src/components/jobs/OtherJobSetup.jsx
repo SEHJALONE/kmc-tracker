@@ -84,9 +84,9 @@ export default function OtherJobSetup({ jobData, job = null, line: fixedLine = '
         vins: vinId.trim() ? [vinId.trim().toUpperCase()] : [],
         items: fillPartCodes(parts, projectId), activities: machine ? [] : acts, status: job?.status || 'open', specMachines: job?.specMachines, legacy, reviewEdit: !!job?.reviewEdit,
       });
-      for (const f of drawings) {
-        try { await jobData.attachJobFile(r.id, f); }
-        catch (e) { alert(`${r.id} was saved, but ${f.name} was not attached: ${JOB_ERRORS[e.message] || e.message} Attach it from the job order.`); }
+      for (const d of drawings) {
+        try { await jobData.attachJobFile(r.id, d.file, d.download); }
+        catch (e) { alert(`${r.id} was saved, but ${d.file.name} was not attached: ${JOB_ERRORS[e.message] || e.message} Attach it from the job order.`); }
       }
       onSaved?.(r.id);
     } catch (e) { setError(JOB_ERRORS[e.message] || e.message); }

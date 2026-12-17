@@ -9,6 +9,7 @@
 // into the live sheets.
 
 import { sameStationCode } from '../data/stations';
+import { unitCardLabel } from '../data/projectUnits';
 import { CATALOG_WRITE_URL } from '../data/catalogConfig';
 import { getSession } from '../data/session';
 import { newKey, seal, unseal } from './savedDrawings';
@@ -25,17 +26,19 @@ export const isAssigned = r => !!(r.projects?.length && r.stations?.length);
 /** Should this drawing show for a running task? */
 export function matchesTask(record, task) {
   if (!isAssigned(record) || !task) return false;
-  const project = String(task.project || '').toLowerCase();
-  return record.projects.some(p => p.toLowerCase() === project)
+  // A project unit card carries "PU:<id> · <name>": the name is what drawings are assigned to.
+  const names = [task.project, unitCardLabel(task.project)].map(p => String(p || '').toLowerCase());
+  return record.projects.some(p => names.includes(p.toLowerCase()))
     // No models chosen means every model; jobs without a bus model see them all.
     && (!record.models?.length || !task.busModel || record.models.includes(task.busModel))
     && record.stations.some(s => sameStationCode(s, task.stationCode));
 }
 
-const EDITABLE = ['projects', 'models', 'stations', 'notes', 'measurements', 'calibration', 'fileUnit'];
+const EDITABLE = ['projects', 'models', 'stations', 'notes', 'measurements', 'calibration', 'fileUnit', 'download'];
 const pick = changes => Object.fromEntries(Object.entries(changes).filter(([k]) => EDITABLE.includes(k)));
 
-const blank = { projects: [], models: [], stations: [], notes: '', measurements: [], calibration: {}, fileUnit: '' };
+// download: false hides the Download button from operators (they still view it).
+const blank = { projects: [], models: [], stations: [], notes: '', measurements: [], calibration: {}, fileUnit: '', download: true };
 
 // ── This browser ──────────────────────────────────────────────────────────────
 // `rows` is a plain store of {id, meta, data}; both parts are encrypted.

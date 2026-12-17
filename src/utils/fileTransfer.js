@@ -9,9 +9,12 @@ export async function gzipBase64(file) {
   return btoa(text);
 }
 
+// Unzips what the server sent.
+export const gunzipBase64 = data => through(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))]), new DecompressionStream('gzip'));
+
 // Unzips what the server sent and saves it under `name`.
 export async function saveGzipBase64(data, name) {
-  const blob = await through(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))]), new DecompressionStream('gzip'));
+  const blob = await gunzipBase64(data);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

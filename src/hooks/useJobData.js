@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { properName } from '../utils/names';
 import { sendViaAppsScript } from '../data/mailer';
-import { gzipBase64, saveGzipBase64 } from '../utils/fileTransfer';
+import { gunzipBase64, gzipBase64, saveGzipBase64 } from '../utils/fileTransfer';
 import { DEFAULT_CUT_LISTS, DEFAULT_MATERIALS, makeItem, makeActivity } from '../data/jobOrders';
 
 // Machine Shop job orders, cut lists and materials from the Apps Script
@@ -109,9 +109,12 @@ export function useJobData() {
     deleteJobOrder: (id, reason) => call('deleteJobOrder', { id, reason }),
     commentJobOrder: (id, text) => call('commentJobOrder', { id, text }),
     // Drawings on a job order (supervisors of its line attach and remove).
-    attachJobFile: async (id, file) => call('jobOrderUpload', { id, name: file.name, size: file.size, data: await gzipBase64(file) }),
+    // download: false, operators view it but get no Download button.
+    attachJobFile: async (id, file, download = true) => call('jobOrderUpload', { id, name: file.name, size: file.size, download, data: await gzipBase64(file) }),
     removeJobFile: (id, fileId) => call('jobOrderRemoveFile', { id, file: fileId }),
+    setJobFileAccess: (id, fileId, download) => call('jobOrderFileAccess', { id, file: fileId, download }),
     openJobFile: async (id, f) => { const r = await sendViaAppsScript('jobOrderFile', { id, file: f.id }); await saveGzipBase64(r.data, f.name); },
+    jobFileBlob: async (id, f) => gunzipBase64((await sendViaAppsScript('jobOrderFile', { id, file: f.id })).data),
     // decision: 'approve' | 'return' (a note is required to send it back).
     reviewJobOrder: (id, decision, note = '') => call('reviewJobOrder', { id, decision, note }),
     saveOtherProjects: projects => call('saveOtherProjects', { projects }),

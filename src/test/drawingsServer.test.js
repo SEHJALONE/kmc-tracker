@@ -59,6 +59,19 @@ describe('drawing server', () => {
     expect(second.measurements).toEqual([]);
   });
 
+  it('lets operators download by default, and the CAD Engineer switch that off', async () => {
+    // A sheet made before the download column existed.
+    const { sandbox } = env;
+    sandbox.getOrCreate(sandbox.privateSs_(), 'Drawings', sandbox.DRAWINGS_HEADERS.slice(0, -1));
+    const { drawing } = await upload(cad);
+    expect(drawing.download).toBe(true);
+    await env.call({ action: 'drawingUpdate', session: cad, id: drawing.id, changes: JSON.stringify({ download: false }) });
+    expect((await env.call({ action: 'drawingList', session: floor })).drawings[0].download).toBe(false);
+    expect((await env.call({ action: 'drawingFile', session: floor, id: drawing.id })).status).toBe('ok');   // still viewable
+    await env.call({ action: 'drawingUpdate', session: cad, id: drawing.id, changes: JSON.stringify({ download: true }) });
+    expect((await env.call({ action: 'drawingList', session: floor })).drawings[0].download).toBe(true);
+  });
+
   it('refuses other file types and removed drawings', async () => {
     expect((await upload(cad, 'virus.exe')).status).toBe('error');
     const { drawing } = await upload(cad);

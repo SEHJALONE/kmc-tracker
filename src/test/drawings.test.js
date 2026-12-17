@@ -446,6 +446,12 @@ describe('drawings for a running task', () => {
     expect(matchesTask(record, { ...task, busModel: '' })).toBe(true);
   });
 
+  it('show on a project unit card, which carries the project as PU:<id> · <name>', () => {
+    const unit = { project: 'PU:CHG-80 · 80 Charger Project', busModel: 'C6 180kW Dual GB/T', stationCode: 'DC01-01' };
+    expect(matchesTask({ projects: ['80 Charger Project'], models: [], stations: ['DC01-01'] }, unit)).toBe(true);
+    expect(matchesTask({ projects: ['Other'], models: [], stations: ['DC01-01'] }, unit)).toBe(false);
+  });
+
   it('stay hidden until assigned', () => {
     expect(matchesTask({ projects: [], models: [], stations: ['W01-01'] }, task)).toBe(false);
   });

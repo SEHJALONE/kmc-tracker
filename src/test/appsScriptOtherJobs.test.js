@@ -206,8 +206,14 @@ describe('Other projects, deleting and commenting on job orders', () => {
     expect(job.files[0].driveId).toBeUndefined();
     const opened = await call('jobOrderFile', op, { id, file: job.files[0].id });
     expect(opened).toMatchObject({ status: 'ok', name: 'plate.dxf', data });
+    expect(job.files[0].download).toBe(true);
+    expect((await call('jobOrderFileAccess', op, { id, file: job.files[0].id, download: false })).message).toBe('not-machine-shop-supervisor');
+    expect((await call('jobOrderFileAccess', sup, { id, file: job.files[0].id, download: false })).status).toBe('ok');
+    expect((await call('listJobData', op, {})).jobOrders.find(j => j.id === id).files[0].download).toBe(false);
+    await call('jobOrderUpload', sup, { id, name: 'view-only.pdf', size: 15, data, download: false });
+    expect((await call('listJobData', op, {})).jobOrders.find(j => j.id === id).files[1].download).toBe(false);
     expect((await call('jobOrderRemoveFile', op, { id, file: job.files[0].id })).message).toBe('not-machine-shop-supervisor');
     expect((await call('jobOrderRemoveFile', sup, { id, file: job.files[0].id })).status).toBe('ok');
-    expect((await call('listJobData', op, {})).jobOrders.find(j => j.id === id).files).toEqual([]);
+    expect((await call('listJobData', op, {})).jobOrders.find(j => j.id === id).files.map(f => f.name)).toEqual(['view-only.pdf']);
   });
 });

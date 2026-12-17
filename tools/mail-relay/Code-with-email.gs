@@ -135,6 +135,7 @@ function doPost(e) {
     if (e && e.parameter && e.parameter.action === "jobOrderUpload")     return jobOrderUpload_(e.parameter);
     if (e && e.parameter && e.parameter.action === "jobOrderFile")       return jobOrderFile_(e.parameter);
     if (e && e.parameter && e.parameter.action === "jobOrderRemoveFile") return jobOrderRemoveFile_(e.parameter);
+    if (e && e.parameter && e.parameter.action === "jobOrderFileAccess") return jobOrderFileAccess_(e.parameter);
     // Other (non-bus) projects: the register of project IDs.
     if (e && e.parameter && e.parameter.action === "saveOtherProjects")  return saveOtherProjects_(e.parameter);
 
@@ -2917,7 +2918,7 @@ function jobOrderRow_(h, r) {
     reviewStatus: String(at("review_status") || ""), reviewedBy: String(at("reviewed_by") || ""),
     reviewedByName: String(at("reviewed_by_name") || ""), reviewedAt: iso(at("reviewed_at")), reviewNote: String(at("review_note") || ""),
     // The Drive file stays on the server: the site asks for a file by its id.
-    files: joJson_(at("files"), []).map(function (f) { return { id: f.id, name: f.name, size: f.size, by: f.by, at: f.at }; }),
+    files: joJson_(at("files"), []).map(function (f) { return { id: f.id, name: f.name, size: f.size, by: f.by, at: f.at, download: f.download !== false }; }),
   };
 }
 
@@ -3221,7 +3222,9 @@ function jobOrderUpload_(params) {
     const stored = joFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(String(d.data)), "application/gzip", f.job.id + "-" + name + ".gz"));
     const me = userRecord_(user.username) || {};
     files.push({ id: Utilities.getUuid(), driveId: stored.getId(), name: name, size: Number(d.size) || 0,
-      by: joClip_(me.fullName || user.username, 120), at: new Date().toISOString() });
+      by: joClip_(me.fullName || user.username, 120), at: new Date().toISOString(),
+      // false: operators view it but get no Download button. Everyone may download for now.
+      download: d.download !== false });
     t.sh.getRange(f.row, t.h.indexOf("files") + 1).setValue(JSON.stringify(files));
     return response({ status: "ok", id: f.job.id, files: files.length });
   } finally { lock.releaseLock(); }
@@ -3238,6 +3241,27 @@ function jobOrderFile_(params) {
   const kept = joFilesRaw_(t, f).filter(function (x) { return x.id === String(d.file); })[0];
   if (!kept) return response({ status: "error", message: "file-not-found" });
   return response({ status: "ok", name: kept.name, data: Utilities.base64Encode(DriveApp.getFileById(kept.driveId).getBlob().getBytes()) });
+}
+
+// Lets operators download a file, or not (they can still view it).
+function jobOrderFileAccess_(params) {
+  const user = verifySession_(params.session);
+  if (!user) return response({ status: "error", message: "unauthorized" });
+  let d;
+  try { d = JSON.parse(params.payload || "{}"); } catch (err) { return response({ status: "error", message: "bad-json" }); }
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const t = jobOrdersSheet_();
+    const f = findJobOrder_(t, d.id);
+    if (!f) return response({ status: "error", message: "job-order-not-found" });
+    if (!canManageLine_(user, f.job.line)) return response({ status: "error", message: lineError_(f.job.line) });
+    const files = joFilesRaw_(t, f);
+    const one = files.filter(function (x) { return x.id === String(d.file); })[0];
+    if (!one) return response({ status: "error", message: "file-not-found" });
+    one.download = d.download !== false;
+    t.sh.getRange(f.row, t.h.indexOf("files") + 1).setValue(JSON.stringify(files));
+    return response({ status: "ok", id: f.job.id });
+  } finally { lock.releaseLock(); }
 }
 
 function jobOrderRemoveFile_(params) {

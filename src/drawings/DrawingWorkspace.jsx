@@ -230,6 +230,8 @@ export default function DrawingWorkspace({
 
   const unsaved = active ? hasUnsaved(active) : false;
   const saveName = canManage ? 'Publish' : 'Save';
+  // The CAD Engineer always; others unless the uploader switched downloads off.
+  const mayDownload = d => canManage || d.record?.download !== false;
   const { bare, ...tapHandlers } = useTapToHide(phone && tool === 'pan' && !sheet);
 
   const leave = () => { if (discardOk(docs)) onBack(); };
@@ -361,7 +363,7 @@ export default function DrawingWorkspace({
           {command('one', 'Single', () => setLayout(1), { 'aria-pressed': layout === 1 })}
           {command('two', 'Two', () => setLayout(2), { 'aria-pressed': layout === 2 })}
           {command('full', 'Full screen', toggleFull)}
-          {canManage && (
+          {active && mayDownload(active) && (
             <a className="dw-btn dw-cmd" href={active.url} download={active.name} aria-label="Download">
               <Icon name="download" /><span>Download</span>
             </a>
@@ -381,7 +383,7 @@ export default function DrawingWorkspace({
             {onBack && command('back', 'Back', leave)}
             {records.length > 1 && command('saved', 'List', () => setShowList(v => !v), { 'aria-pressed': showList })}
             {command('text', 'Notes', () => setShowNotes(v => !v), { 'aria-pressed': showNotes, disabled: !active })}
-            {canManage && active && (
+            {active && mayDownload(active) && (
               <a className="dw-btn dw-cmd" href={active.url} download={active.name} aria-label="Download">
                 <Icon name="download" /><span>Download</span>
               </a>

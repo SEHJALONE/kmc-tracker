@@ -9,7 +9,9 @@
 
 var DRAWINGS_TAB = "Drawings";
 var DRAWINGS_HEADERS = ["id", "name", "size", "file_id", "projects", "models", "stations", "notes",
-  "measurements", "calibration", "file_unit", "uploaded_by", "updated_at", "removed"];
+  "measurements", "calibration", "file_unit", "uploaded_by", "updated_at", "removed",
+  // "no": operators view it on the station but get no Download button.
+  "download"];
 var DRAWINGS_MAX_CHARS = 28 * 1024 * 1024;   // base64 of the gzipped file
 var DRAWINGS_CELL = 45000;                   // a sheet cell holds 50,000
 
@@ -54,7 +56,8 @@ function drawingRecord_(row) {
     stations: drawingJson_(c("stations"), []), notes: String(c("notes") || ""),
     measurements: drawingJson_(c("measurements"), []), calibration: drawingJson_(c("calibration"), {}),
     fileUnit: String(c("file_unit") || ""), uploadedBy: String(c("uploaded_by") || ""),
-    updatedAt: Number(c("updated_at")) || 0
+    updatedAt: Number(c("updated_at")) || 0,
+    download: String(c("download") || "") !== "no"
   };
 }
 
@@ -69,6 +72,8 @@ function drawingsApi_(p) {
   if (!user) return response({ status: "error", message: "Please sign in again." });
 
   var sheet = getOrCreate(privateSs_(), DRAWINGS_TAB, DRAWINGS_HEADERS);
+  // A sheet made before a column was added gets its heading.
+  if (sheet.getLastColumn() < DRAWINGS_HEADERS.length) sheet.getRange(1, 1, 1, DRAWINGS_HEADERS.length).setValues([DRAWINGS_HEADERS]);
   var data = sheet.getDataRange().getValues();
   var col = function (name) { return DRAWINGS_HEADERS.indexOf(name); };
   var live = function (row) { return String(row[col("removed")] || "") !== "yes"; };
@@ -138,6 +143,7 @@ function drawingsApi_(p) {
       }
       if (changes.notes !== undefined) current[col("notes")] = drawingSafe_(String(changes.notes).slice(0, 4000));
       if (changes.fileUnit !== undefined) current[col("file_unit")] = drawingSafe_(String(changes.fileUnit).slice(0, 8));
+      if (changes.download !== undefined) current[col("download")] = changes.download === false ? "no" : "yes";
       current[col("updated_at")] = Date.now();
     } else {
       return response({ status: "error", message: "Unknown drawing action." });

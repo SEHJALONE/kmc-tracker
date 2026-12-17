@@ -46,6 +46,13 @@ export default function DrawingLibrary({
     refresh();
   };
 
+  // Whether operators get a Download button for what is uploaded next.
+  const [letDownload, setLetDownload] = useState(true);
+  const setDownload = async (record, value) => {
+    try { await library.update(record.id, { download: value }); } catch (error) { setNotice(error.message); }
+    refresh();
+  };
+
   const upload = async files => {
     const added = [], failed = [];
     for (const [i, original] of files.entries()) {
@@ -54,7 +61,9 @@ export default function DrawingLibrary({
         const kind = fileKind(original.name);
         if (!kind) throw new Error('this file type is not accepted');
         const file = kind === 'dwg' ? (await openDwg(original)).file : original;
-        added.push(await library.add(file, userName));
+        let record = await library.add(file, userName);
+        if (!letDownload) record = (await library.update(record.id, { download: false })) || record;
+        added.push(record);
       } catch (error) {
         failed.push(`${original.name}: ${error.message}`);
       }
@@ -116,6 +125,10 @@ export default function DrawingLibrary({
         <input ref={inputRef} type="file" multiple accept={ACCEPT} hidden aria-label="Drawing files"
           onChange={e => { upload(Array.from(e.target.files)); e.target.value = ''; }} />
         <button type="button" className="kmc-btn primary" disabled={!!progress} onClick={() => inputRef.current.click()}>Upload drawings</button>
+        <label className="dl-allow">
+          <input type="checkbox" checked={letDownload} onChange={e => setLetDownload(e.target.checked)} />
+          Operators may download
+        </label>
         <button type="button" className={`kmc-btn${chosen.some(r => !isAssigned(r)) ? ' dl-glow' : ''}`} disabled={!chosen.length}
           onClick={() => setAssigning(chosen)}>Assign selected ({chosen.length})</button>
         {waiting.length > 0 && (
@@ -149,6 +162,10 @@ export default function DrawingLibrary({
                 </>
               ) : <div className="dl-warn">Not assigned: no station sees it yet.</div>}
               {r.notes && <div className="dl-note">{r.notes}</div>}
+              <label className="dl-allow">
+                <input type="checkbox" checked={r.download !== false} onChange={e => setDownload(r, e.target.checked)} />
+                Operators may download (they can always view it at the station)
+              </label>
             </div>
             <div className="dl-actions">
               <button type="button" className={`kmc-btn${isAssigned(r) ? '' : ' primary dl-glow'}`} onClick={() => setAssigning([r])}>
